@@ -1,0 +1,214 @@
+<% if(manager&&['rooms','content','feeds'].includes(key)){ %>
+<details><summary>话题与标签目录</summary>
+<form method="post"><%- include('fields') %>
+<label>分类与标签 JSON<textarea name="catalog" rows="6"><%= JSON.stringify(catalog?.value||{categories:[{id:'general',label:'通用',topics:['旅行','运动']}]},null,2) %></textarea></label>
+<button name="action" value="tags">保存目录</button></form></details><% } %>
+<% if(key==='push'){ %><details><summary>注册设备</summary>
+
+<%- include('search',{grid:grid.children.devices}) %>
+<table><thead><tr><th>用户</th><th>环境</th><th>权限</th><th>状态</th></tr></thead>
+<tbody><% for(const device of devices){ %><tr>
+<td><%= userName(device.userId) %></td><td><%= device.environment %></td><td><%= device.permission %></td><td><%= device.enabled?'已绑定':'已停用' %></td>
+</tr><% } %></tbody></table>
+<%- include('pager',{grid:grid.children.devices}) %>
+</details><% } %>
+<% if(key==='shop'){ %><details><summary>道具入库记录</summary>
+
+<%- include('search',{grid:grid.children.inventory}) %>
+<table><thead><tr><th>道具</th><th>用户</th><th>入库时间</th></tr></thead>
+<tbody><% for(const item of inventory){ %><tr>
+<td><%= item.name %></td><td><%= userName(item.userId) %></td><td><%= date(item.acquiredAt) %></td>
+</tr><% } %></tbody></table>
+<%- include('pager',{grid:grid.children.inventory}) %>
+</details><% } %>
+<% if(key==='bottles'&&manager){const limit=limits?.value||{} %>
+<details><summary>投放与打捞规则</summary><form method="post"><%- include('fields') %>
+<label>时区<input name="timezone" value="<%= limit.timezone||'UTC' %>"></label>
+<label>每日投放次数<input type="number" name="throwLimit" min="1" value="<%= limit.throwLimit||5 %>"></label>
+<label>每日打捞次数<input type="number" name="pickLimit" min="1" value="<%= limit.pickLimit||10 %>"></label>
+<label>最大字数<input type="number" name="maxLength" min="1" max="5000" value="<%= limit.maxLength||1000 %>"></label>
+<button name="action" value="limits">保存</button></form></details><% } %>
+<% if(['content','places','feeds','activities'].includes(key)){ %>
+<details><summary>评论管理</summary>
+<%- include('search',{grid:grid.children.comments}) %>
+<table><thead><tr><th>时间</th><th>作者 / 所属内容</th><th>评论内容</th><% if(manager){ %><th>操作</th><% } %></tr></thead>
+<tbody><% for(const comment of comments){ %><tr><td><%= date(comment.createdAt) %></td><td class="identifier"><%= comment.authorIdRelation.displayName %><br><%= comment.discoverItemIdRelation?.title||comment.contentIdRelation?.title||comment.contentIdRelation?.placeNote?.place.title||'无标题' %></td><td><% if(comment.deletedAt){ %><span class="badge">已隐藏</span><% } %><%= comment.body %></td>
+<% if(manager){ %><td class="actions"><form method="post"><%- include('fields') %><input type="hidden" name="id" value="<%= comment.id %>">
+<% if(!comment.deletedAt){ %><button name="action" value="hideComment">隐藏评论</button><% } %></form>
+<%- include('delete',{row:comment,resource:'comments',message:'永久删除评论及全部回复。'+comment.body,grid:grid.children.comments}) %></td><% } %>
+</tr><% } %></tbody></table>
+<%- include('pager',{grid:grid.children.comments}) %>
+</details><% } %>
+<% if(manager){ %>
+
+<% if(key==='wallet'){
+ const apple=settings.find(s=>s.key==='apple_iap')?.value||{}
+ const rewards=settings.find(s=>s.key==='wallet_rewards')?.value||{}
+%>
+<details><summary>Apple 验单</summary>
+<form method="post"><%- include('fields') %>
+<label>Bundle ID<input name="bundleId" value="<%= apple.bundleId||'' %>"></label>
+<label><input type="checkbox" name="sandbox" <%= apple.allowSandbox?'checked':'' %>>允许沙盒</label>
+<label><input type="checkbox" name="enabled" <%= apple.enabled?'checked':'' %>>启用验单</label>
+<button name="action" value="payment">保存</button></form></details>
+<details><summary>奖励配置</summary><form method="post"><%- include('fields') %>
+<label>每日签到金币<input type="number" name="daily" min="1" value="<%= rewards.dailyCheckInReward||80 %>"></label>
+<label>邀请注册金币<input type="number" name="referral" min="1" value="<%= rewards.referralReward||500 %>"></label>
+<button name="action" value="rewards">保存</button></form></details>
+<details><summary>充值商品（<%= products.length %>）</summary>
+<% for(const item of [...products,{}]){ %><form method="post"><%- include('fields') %>
+<label>商品编号<input name="code" value="<%= item.productId||'' %>" <%= item.id?'readonly':'' %> required></label>
+<label>名称<input name="name" value="<%= item.name||'' %>" required></label>
+<label>美元价格<input name="price" value="<%= item.price||'' %>" required></label>
+<label>发放金币（创建后固定）<input name="grant" value="<%= item.grantAmount||'' %>" <%= item.id?'readonly':'' %> required></label>
+<label><input type="checkbox" name="enabled" <%= item.active?'checked':'' %>>上架</label>
+<button name="action" value="product"><%= item.id?'保存':'新增商品' %></button></form><% } %>
+</details>
+<details class="danger"><summary>退款冲正</summary><p>仅用于已确认退款的订单。扣回充值金币，保留原账本。此操作不会发起 Apple 退款。</p>
+<form method="post"><%- include('fields') %>
+<label>Apple 交易号<input name="transactionId" required></label>
+<label>凭据与原因<input name="note" required></label>
+<label>管理员密码<input type="password" autocomplete="current-password" name="password" required></label>
+<label><input type="checkbox" name="confirm" value="yes" required>已核实退款</label>
+<button name="action" value="refund">确认冲正</button></form></details>
+<% }else if(key==='places'){ %>
+<details class="add"><summary>新增地点</summary><form method="post" enctype="multipart/form-data"><%- include('fields') %>
+<% for(const [field,label] of Object.entries({name:'名称',city:'城市',category:'分类',address:'地址',lat:'纬度',lng:'经度'})){ %>
+<label><%= label %><input name="<%= field %>" required></label><% } %>
+<%- include('pictures',{caption:'地点图片',many:true}) %>
+<label>兴趣标签（英文逗号分隔）<input name="tags"></label><label><input type="checkbox" name="starter">用于注册选点</label><button name="action" value="place">发布地点</button></form></details>
+<% }else if(key==='records'){ %>
+<details class="add"><summary>新增记录 Schema</summary><form method="post"><%- include('fields') %>
+<label>记录类型<input name="code" required></label><label>版本<input name="schemaVersion" type="number" value="1" min="1"></label>
+<label>JSON Schema<textarea name="schema" required>{"type":"object"}</textarea></label>
+<button name="action" value="schema">发布</button></form></details>
+<details><summary>记录结构</summary>
+<%- include('search',{grid:grid.children.schemas}) %>
+<table><thead><tr><th>记录类型</th><th>版本</th><th>Schema</th></tr></thead>
+<tbody><% for(const row of schemas){ %><tr>
+<td><%= row.kind %></td><td><%= row.version %></td><td><%= JSON.stringify(row.schema) %></td>
+</tr><% } %></tbody></table>
+<%- include('pager',{grid:grid.children.schemas}) %>
+</details>
+<% for(const row of totals){ %><p>总支出 · <%= row.currency %> <%= row._sum.amount %></p><% } %>
+<% }else if(key==='games'||key==='shop'){ %>
+<details class="add"><summary>新增<%= key==='games'?'排行榜':'商品' %></summary><form method="post" <%- key==='shop'?'enctype="multipart/form-data"':'' %>><%- include('fields') %>
+<label>标识<input name="code" required></label><label>名称<input name="name" required></label>
+<% if(key==='games'){ %><select name="source"><option value="score">游戏分数</option><option value="wallet">金币余额</option></select>
+<% }else{ %><select name="type"><option value="avatar_frame">头像框</option><option value="direct_gift">私信礼物</option><option value="room_gift">房间礼物</option></select>
+<%- include('pictures',{caption:'商品图片'}) %><details><summary>或使用图片地址</summary><label>图片地址<input name="imageUrl"></label></details><label>金币价格<input type="number" name="price" min="1" required></label><% } %>
+<button name="action" value="<%= key==='games'?'board':'goods' %>">创建</button></form></details>
+<% }else if(key==='push'){ %>
+<details><summary>推送配置</summary><form method="post"><%- include('fields') %><p>当前传输方式 · <%= mode %></p>
+<% for(const field of ['bundleId','teamId','keyId']){ %><label><%= field %><input name="<%= field %>" value="<%= config?.[field]||'' %>"></label><% } %>
+<label>APNs 私钥（留空保留原值）<textarea name="privateKey" autocomplete="off"></textarea></label>
+<% for(const [field,label] of Object.entries({enabled:'启用',sandbox:'沙盒',production:'生产'})){ %><label><input type="checkbox" name="<%= field %>" <%= config?.[field]?'checked':'' %>><%= label %></label><% } %>
+<button name="action" value="push">保存配置</button></form></details>
+<% } %>
+
+<% } %>
+<% if(key==='wallet'||key==='shop'){ %>
+<details><summary>订单记录</summary>
+
+<%- include('search',{grid:grid.children.orders}) %>
+<table><thead><tr><th>订单编号</th><th>商品编号</th><th>状态或商品名称</th><th>时间</th></tr></thead>
+<tbody><% for(const order of orders){ %><tr>
+<td><%= order.transactionId||order.id %></td><td><%= order.productId %></td><td><%= order.status||order.productName %></td><td><%= date(order.updatedAt||order.createdAt) %></td>
+</tr><% } %></tbody></table>
+<%- include('pager',{grid:grid.children.orders}) %>
+</details>
+<% } %>
+</div>
+<%
+const showPreview=ctx.visible.includes('media')&&editable&&['places','content','feeds','activities','shop','rooms','groups'].includes(key)
+const file=id=>'/admin/files/'+ctx.app.id+'/'+id
+const columns={
+  wallet:{type:'类型',userId:'用户',amount:'变动',balanceAfter:'余额',referenceId:'关联记录'},
+  shop:{name:'名称',code:'编号',type:'类型',price:'价格',active:'状态'},
+  games:{name:'名称',key:'标识',source:'数据来源',sortOrder:'排序',active:'状态'},
+  places:{title:'地点名称',section:'城市',subtitle:'分类',locationAddress:'地址',status:'状态'},
+  feeds:{title:'标题',ownerId:'发布人',kind:'类型',status:'状态'},
+  activities:{title:'活动名称',ownerId:'发布人',startAt:'开始时间',endAt:'结束时间',status:'状态'},
+  content:{title:'标题',authorId:'作者',kind:'类型',status:'状态'},
+  social:{senderId:'发送方',recipientId:'接收方',status:'状态'},
+  direct:{participants:'私信双方',title:'会话名称',type:'类型',lastMessageAt:'最近消息时间'},
+  groups:{name:'群组名称',memberCount:'成员数',lastSeq:'最新序号',status:'状态'},
+  rooms:{name:'房间名称',hostId:'房主',topic:'话题',status:'状态'},
+  bottles:{userId:'投放人',pickerId:'打捞人',status:'状态'},
+  records:{title:'标题',userId:'用户',recordType:'记录类型',visibility:'可见范围'},
+  push:{eventType:'事件类型',userId:'用户',attempts:'尝试次数',status:'状态'},
+}[key]
+function display(row,field){
+ if(userFields.includes(field))return userName(row[field])
+ if(field==='participants')return row.conversationMemberByConversationId.map(m=>m.userIdRelation.displayName).join(' ↔ ')||'暂无成员'
+ if(field==='memberCount')return row.members.length
+ return row[field] instanceof Date?date(row[field]):row[field]??'—'
+}
+const labels=new Map(Object.entries(statusNames))
+%>
+<div class="table-wrap">
+<table data-paged aria-label="<%= sections[key] %>">
+  <thead><tr>
+    <% if(showPreview){ %><th>图片</th><% } %>
+    <% for(const label of Object.values(columns)){ %><th><%= label %></th><% } %>
+    <th>创建时间</th><th>操作</th>
+  </tr></thead>
+  <tbody>
+  <% for(const row of list){
+    const active=row.active??['active','published'].includes(row.status)
+    const gallery=row.contentMediaByContentId||row.discoverMediaByDiscoverItemId||[]
+    const asset=(row.imageUrl||row.coverUrl||'').match(/^\/api\/v2\/media\/([a-f0-9-]+)\/content$/i)
+    const cover=gallery.find(m=>!m.mediaIdRelation?.mime.startsWith('video/'))?.mediaId||row.avatarId||asset?.[1]
+  %>
+    <tr>
+      <% if(showPreview){ %><td><% if(cover){ %><a href="<%= file(cover) %>" target="_blank" rel="noopener"><img loading="lazy" class="thumb" src="<%= file(cover) %>" alt="封面"></a><% }else{ %><%= gallery.length?'视频':'—' %><% } %></td><% } %>
+      <% for(const field of Object.keys(columns)){ const value=display(row,field) %>
+        <td class="<%= field.endsWith('Id')&&!userFields.includes(field)?'identifier':'' %>">
+          <% if(field==='status'||field==='active'){ %>
+            <span class="badge <%= active?'ok':'' %>"><%= field==='active'?(active?'已启用':'已停用'):(labels.get(value)||value) %></span>
+          <% }else{ %><%= value instanceof Date?date(value):value??'—' %><% } %>
+        </td>
+      <% } %>
+      <td class="time"><%= date(row.createdAt) %></td>
+      <td class="actions">
+        <% if(manager){ %>
+        <% if(['activities','rooms','direct','bottles','groups'].includes(key)){for(const [resource,label] of Object.entries(related[key])){ %>
+          <a href="?resource=<%= resource %>&amp;parentId=<%= row.id %>"><%= label %></a>
+        <% }} %>
+        <% if(['places','activities','feeds','content'].includes(key)){ %>
+        <details><summary>新增评论</summary>
+          <form method="post">
+            <%- include('fields') %>
+            <p><%= row.title||row.id %></p>
+            <input type="hidden" name="targetId" value="<%= row.id %>">
+            <label>评论用户<input name="userId" required></label>
+            <label>回复评论 ID（选填）<input name="parentId"></label>
+            <label>评论内容<textarea name="text" maxlength="2000" required></textarea></label>
+            <button class="primary" name="action" value="addComment">发布评论</button>
+          </form>
+        </details>
+        <% }} %>
+        <details><summary>详情</summary>
+          <p>记录编号　<%= row.id %></p>
+          <p><%= row.description||row.body||'' %></p>
+          <% if(showPreview){ for(const item of gallery){if(item.mediaIdRelation?.mime.startsWith('video/')){ %><video controls class="preview" src="<%= file(item.mediaId) %>"></video><% }else{ %><img loading="lazy" class="preview" src="<%= file(item.mediaId) %>" alt="图片"><% }}} %>
+          <% for(const [field,label] of Object.entries(columns)){ %>
+            <p><%= label %>　<%= display(row,field) %></p>
+          <% } %>
+          <% if(key==='groups'){ %>
+            <h3>当前群成员（<%= row.members.length %>）</h3>
+            <% for(const member of row.members){ %><p><%= member.user.displayName %> · <%= date(member.joinedAt) %> 加入</p><% } %>
+            <% if(manager){ %><a href="?resource=members&amp;parentId=<%= row.id %>">管理群成员</a>　<a href="?resource=messages&amp;parentId=<%= row.id %>">管理群消息</a><% } %>
+          <% } %>
+          <p>创建时间　<%= date(row.createdAt) %> (UTC+8)</p>
+        </details>
+<% if(manager&&['places','activities','feeds','content','groups','shop','games'].includes(key)){ %>
+<form method="post"><%- include('fields') %><input type="hidden" name="id" value="<%= row.id %>">
+<input type="hidden" name="enabled" value="<%= active?'off':'on' %>"><button name="action" value="toggle"><%= active?'停用':'启用' %></button></form>
+        <% } %>
+        <% if(manager&&removable[key]){ %><%- include('delete',{row,message:'永久删除'+removable[key]+'。'+(row.title||row.name||'')}) %><% } %>
+      </td>
+    </tr>
+  <% } %>
+  </tbody>
+</table></div>

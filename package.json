@@ -1,0 +1,54 @@
+{
+  "name": "admin-v2",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "tsx src/main.ts --host 0.0.0.0",
+    "start": "node dist/main.js",
+    "build": "prisma generate && tsc && node tools/assets.mjs",
+    "media:migrate-oss": "tsx tools/migrate-oss.ts",
+    "db:migrate": "tsx tools/migrate.ts",
+    "admin:init": "tsx tools/init.ts",
+    "test": "NODE_ENV=test tsx --env-file=.env.test --test tests/*.test.ts",
+    "package": "npm run build && node tools/package.mjs",
+    "smoke": "npm run package && NODE_ENV=test node --env-file=.env.test tests/smoke.mjs",
+    "benchmark": "NODE_ENV=test tsx --env-file=.env.test tools/benchmark.ts",
+    "rehearse": "python3 tools/rehearse.py",
+    "coverage": "NODE_ENV=test tsx --env-file=.env.test tools/coverage.ts",
+    "migration:sample": "NODE_ENV=test tsx --env-file=.env.test tools/migration-sample.ts"
+  },
+  "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/formbody": "^8.0.2",
+    "@fastify/multipart": "^9.4.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/view": "^11.1.1",
+    "@prisma/client": "^6.19.0",
+    "agora-token": "^2.0.7",
+    "ajv": "^8.20.0",
+    "ali-oss": "^6.23.0",
+    "dotenv": "^17.4.2",
+    "ejs": "^3.1.10",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "ws": "^8.23.3"
+  },
+  "devDependencies": {
+    "@types/ali-oss": "^6.23.3",
+    "@types/ejs": "^3.1.5",
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
+    "prisma": "^6.19.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "effect": "^3.22.1",
+    "deepmerge-ts": "^8.0.0"
+  }
+}

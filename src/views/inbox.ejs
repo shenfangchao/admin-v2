@@ -1,0 +1,120 @@
+<% const date=value=>value ? new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) : '—'
+const rate=(read,total)=>total?(100*read/total).toFixed(1)+'%':'—'
+const realtime=key==='realtime' %>
+<%- include('shell',{title:sections[key]}) %>
+<% if(saved){ %><p class="success" role="status">操作已完成。</p><% } %>
+<section class="panel section">
+  <% if(!realtime){ %><%- include('tabs',{tabs:panel.tabs}) %><% } %>
+  <% if(realtime){ %>
+    <%- include('search') %>
+    <div class="tools">
+      <strong>当前连接 <%= panel.count %>　待处理事件 <%= panel.backlog %></strong>
+      <a href="/admin/manage/inbox">站内通知</a>
+      <a class="rule-link" href="/admin/modules/realtime">功能规则</a>
+    </div>
+    <div class="table-wrap">
+      <table data-paged aria-label="当前连接">
+        <thead><tr><th>用户</th><th>用户 ID</th><th>连接时间</th><th>最近心跳</th><th>待确认事件</th></tr></thead>
+        <tbody><% for(const row of panel.rows){ %>
+          <tr><td><%= panel.userName(row.userId) %></td><td class="identifier"><%= row.userId %></td>
+            <td><%= date(row.connectedAt) %></td><td><%= date(row.lastPong) %></td><td><%= row.pending %></td></tr>
+        <% } %></tbody>
+      </table>
+    </div>
+    <%- include('pager') %>
+  <% }else if(grid.resource==='send'){ %>
+    <form method="post" class="inbox-compose" id="inbox-compose">
+      <%- include('fields') %>
+      <input type="hidden" name="batchId" value="<%= panel.batchId %>">
+      <input type="hidden" name="count" value="<%= panel.count %>">
+      <label>接收范围 · <%= ctx.app.name %>（<%= ctx.app.publicId %>）
+        <select name="scope">
+          <option value="selected">指定用户</option>
+          <option value="all">全部正常用户（<%= panel.count %> 人）</option>
+        </select>
+      </label>
+      <div data-selected>
+        <label>搜索并添加接收人<input name="userId"></label>
+        <label>用户 ID<textarea name="recipients" rows="3" maxlength="50000" placeholder="每行一个 ID，也可用逗号分隔，最多 1000 人"></textarea></label>
+      </div>
+      <label data-all><input type="checkbox" name="confirmAll" value="yes">确认向 <%= ctx.app.name %> 的全部 <%= panel.count %> 位正常用户发送</label>
+      <label>通知标题<input name="title" maxlength="100" required value="<%= panel.rules.system.title %>"></label>
+      <label>通知正文<textarea name="text" rows="5" maxlength="2000" required><%= panel.rules.system.body %></textarea></label>
+      <div class="pair">
+        <label>点击跳转<select name="targetType"><option value="">不跳转</option>
+          <% for(const [type,name] of panel.available){ %><option value="<%= type %>"><%= name %></option><% } %>
+        </select></label>
+        <label>目标 ID<input name="targetId" maxlength="36" placeholder="填写当前应用的资源 ID"></label>
+      </div>
+      <p>仅发送站内通知。跳转需要客户端支持，访问权限仍由目标页面校验。</p>
+      <button class="primary" name="action" value="send">发送通知</button>
+    </form>
+  <% }else if(grid.resource==='templates'){ %>
+    <p>关闭后停止生成该类站内通知，不影响原业务、历史记录或设备推送。</p>
+    <p>业务模板可使用 {{actorName}}、{{title}} 和 {{body}}，留空采用默认文案。新版客户端读取时生效，包含历史通知。</p>
+    <div class="inbox-scroll"><table aria-label="通知模板">
+      <thead><tr><th>通知类型</th><th>状态</th><th>标题</th><th>正文</th><th>操作</th></tr></thead>
+      <tbody><% for(const [type,label] of Object.entries(panel.inboxTypes)){
+        const rule=panel.rules[type], system=type==='system' %>
+        <tr><td><strong><%= label %></strong></td><td><%= system?'手动发送':rule.enabled?'已开启':'已关闭' %></td>
+          <td><%= rule.title||'默认' %></td><td><%= rule.body||'默认' %></td>
+          <td class="actions"><details><summary>编辑模板</summary>
+            <form method="post">
+              <%- include('fields') %>
+              <input type="hidden" name="ruleVersion" value="<%= panel.version %>">
+              <input type="hidden" name="type" value="<%= type %>">
+              <strong><%= label %></strong>
+              <% if(system){ %><p>发送时自动填入以下内容，可以再次编辑。系统通知使用纯文本。</p>
+              <% }else{ %><label><input type="checkbox" name="enabled" <%= rule.enabled?'checked':'' %>>开启此类站内通知</label>
+                <p>{{actorName}} 为触发人昵称，{{title}} 和 {{body}} 为默认标题和正文。</p><% } %>
+              <label>标题<input name="title" maxlength="100" value="<%= rule.title %>"></label>
+              <label>正文<textarea name="text" rows="5" maxlength="2000"><%= rule.body %></textarea></label>
+              <button name="action" value="rule" class="primary">保存</button>
+            </form>
+          </details></td>
+        </tr>
+      <% } %></tbody>
+    </table></div>
+  <% }else if(grid.resource==='stats'){ %>
+    <% if(grid.facet){ %>
+      <p>发送批次　<%= grid.facet %>　<a href="?resource=stats">查看全部统计</a></p>
+    <% } %>
+    <p>按保留的通知记录统计，每位接收人每条通知计一次。全部标记已读也计入已读。</p>
+    <div class="inbox-scroll"><table aria-label="阅读统计">
+      <thead><tr><th>通知类型</th><th>通知数</th><th>已读</th><th>未读</th><th>阅读率</th></tr></thead>
+      <tbody><% for(const row of [{name:'全部通知',total:panel.total,read:panel.read},...panel.stats]){ %>
+        <tr><td><strong><%= row.name %></strong></td><td><%= row.total %></td><td><%= row.read %></td>
+          <td><%= row.total-row.read %></td><td><%= rate(row.read,row.total) %></td></tr>
+      <% } %></tbody>
+    </table></div>
+  <% }else{ %>
+    <%- include('search') %>
+    <div class="tools"><span>共 <%= grid.total %> 条通知</span></div>
+    <div class="table-wrap">
+      <table data-paged aria-label="通知记录">
+        <thead><tr><th>接收人</th><th>通知类型</th><th>标题</th><th>状态</th><th>发送时间</th><th>阅读时间</th><th>操作</th></tr></thead>
+        <tbody><% for(const row of panel.rows){
+          const label=panel.inboxTypes[panel.inboxType(row.type,row.body)]||row.type %>
+          <tr><td><%= row.userIdRelation.displayName %></td><td><%= label %></td><td><%= row.title %></td>
+            <td><span class="badge <%= row.readAt?'ok':'' %>"><%= row.readAt?'已读':'未读' %></span></td>
+            <td class="time"><%= date(row.createdAt) %></td><td class="time"><%= date(row.readAt) %></td>
+            <td class="actions">
+              <details><summary>查看详情</summary>
+                <strong><%= row.title %></strong><p><%= row.body %></p>
+                <p>接收人　<%= row.userIdRelation.displayName %>　<%= row.userId %></p>
+                <% if(panel.parties.has(row.targetId)){ %><p>好友申请　<%= panel.parties.get(row.targetId) %></p><% } %>
+                <p>通知 ID　<%= row.id %></p><p>类型　<%= label %>（<%= row.type %>）</p>
+                <p>关联目标　<%= row.targetType||'无' %>　<%= row.targetId||'' %></p>
+                <% if(row.data?.batchId){ %><p>批次　<%= row.data.batchId %>　<a href="?resource=stats&amp;facet=<%= encodeURIComponent(row.data.batchId) %>">查看本批阅读率</a></p><% } %>
+                <% if(row.dismissedAt){ %><p>用户移除时间　<%= date(row.dismissedAt) %></p><% } %>
+                <p>发送时间　<%= date(row.createdAt) %></p><p>阅读时间　<%= date(row.readAt) %></p>
+              </details>
+              <% if(ctx.manager){ %><%- include('delete',{key:'realtime',row,message:'永久删除通知记录。'+row.title}) %><% } %>
+            </td>
+          </tr>
+        <% } %></tbody>
+      </table>
+    </div>
+    <%- include('pager') %>
+  <% } %>
+</section></main></div></body></html>

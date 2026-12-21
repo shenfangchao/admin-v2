@@ -1,0 +1,60 @@
+<% const {resource,parentId}=grid, label=related[key][resource], title=sections[key]+' / '+label
+const groupMembers=key==='groups'&&resource==='members'
+const relation=key==='profile'&&resource!=='logins'
+const labels={members:groupMembers?'群内身份':'房间角色',reservations:'预约状态',messages:'消息内容',replies:'回复内容',participants:'参与状态'}
+const states={host:'房主',listener:'听众',speaker:'发言人',reserved:'已预约',cancelled:'已取消',joined:'已加入'}
+const canAdd=['following','followers','blocked','members','reservations','messages','participants','inventory'].includes(resource)
+const warnings={blocked:'解除拉黑后不会自动恢复关注。',orders:'永久删除订单，不退币，已发放的道具保留。',purchases:'永久删除充值订单，不撤回金币，保留防重账本。删除后无法通过该订单冲正。',inventory:'永久删除库存及关联装备。',notes:'永久删除笔记及关联评论。',lists:'永久删除公开清单及其成员和条目。'} %>
+<%- include('shell',{title}) %>
+<% if(saved){ %><p class="success" role="status">已保存，变更已生效。</p><% } %>
+<section class="panel section">
+  <%- include('search') %>
+  <div class="tools">
+    <a href="/admin/manage/<%= key %>">← 返回<%= sections[key] %></a>
+    <strong><%= detail.title?detail.title+' · ':'' %><%= label %></strong>
+    <% if(groupMembers){ %><span>共 <%= detail.count %> 人</span><a href="?resource=messages&amp;parentId=<%= parentId %>">群消息</a><% } %>
+    <% if(groupMembers&&!detail.active){ %>群聊已停用
+    <% }else if(groupMembers&&detail.count>=100){ %>群成员已满
+    <% }else if(canAdd){ %>
+    <details class="add"><summary>新增<%= label %></summary>
+      <form method="post">
+        <%- include('fields') %>
+        <input type="hidden" name="resource" value="<%= resource %>">
+        <input type="hidden" name="parentId" value="<%= parentId %>">
+        <% if(detail.title){ %><p>当前对象　<%= detail.title %></p><% } %>
+        <% if(groupMembers){ %><p>仅显示未加入本群且与群成员无拉黑关系的有效用户。新成员只能查看加入后的消息。</p><% } %>
+        <% if(resource==='blocked'){ %><p>拉黑将取消双方关注和待处理的好友申请。</p><% } %>
+        <label><%= resource==='messages'?'发送人':'用户' %><input name="userId" data-scope="<%= resource==='messages'||groupMembers||key==='rooms'?key:'' %>" maxlength="36" required></label>
+        <% if(resource==='inventory'){ %><label>商品记录 ID<input name="productId" required></label><p>直接发放道具，不扣除金币。</p><% } %>
+        <% if(resource==='messages'){ %><label>消息内容<textarea name="text" maxlength="2000" required></textarea></label><% } %>
+        <button class="primary" name="action" value="addRelated">确认新增</button>
+      </form>
+    </details>
+    <% } %>
+  </div>
+  <div class="table-wrap"><table aria-label="<%= label %>">
+    <thead><tr><th><%= key==='profile'&&resource!=='logins'?'昵称':labels[resource]||'内容 / 名称' %></th><% if(!relation){ %><th><%= resource==='products'?'商品编号':resource==='messages'?'发送人':'用户' %></th><% } %><th><%= groupMembers?'加入时间':'时间' %></th><th>操作</th></tr></thead>
+    <tbody><% for(const row of detail.rows){const target=resource==='products'?row.target:userName(row.target) %>
+      <tr><td><%= ['members','reservations','participants'].includes(resource)?states[row.name]||row.name:row.name %></td><% if(!relation){ %><td><%= target %></td><% } %>
+        <td class="time"><%= row.time.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %></td>
+        <td class="actions">
+        <% if(resource==='notes'){ %><details><summary>新增评论</summary>
+          <form method="post">
+            <%- include('fields') %>
+            <input type="hidden" name="targetId" value="<%= row.id %>">
+            <input type="hidden" name="note" value="yes">
+            <label>评论用户<input name="userId" required></label>
+            <label>评论内容<textarea name="text" maxlength="2000" required></textarea></label>
+            <button class="primary" name="action" value="addComment">发布评论</button>
+          </form>
+        </details><% } %>
+        <% if(groupMembers&&detail.count<=1){ %>最后一名成员
+        <% }else if(groupMembers){ %><%- include('delete',{row,resource,removeMember:true,message:'将 '+target+' 移出「'+detail.title+'」，保留账号和历史消息。'+(row.name==='群主'?'群主将由最早加入的剩余成员接任。':'')}) %>
+        <% }else if(resource==='members'&&row.name==='host'){ %>房主
+        <% }else{ %><%- include('delete',{row,resource,message:(warnings[resource]||'仅永久删除该条'+label+'记录，不删除用户。')+' '+row.name+(relation?'':' · '+target)}) %><% } %>
+        </td>
+      </tr>
+    <% } %></tbody>
+  </table></div>
+  <%- include('pager') %>
+</section></main></div></body></html>

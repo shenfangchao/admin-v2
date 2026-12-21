@@ -1,0 +1,145 @@
+<% const {app,enabled,visible,manager,nav}=ctx
+const isLogin=page==='module'&&loginMethods.includes(key)
+const title=page==='module'?ctx.adminNav.find(n=>n.key===(isLogin?'loginMethods':key))?.label||nav.find(n=>n.key===key).label:pages[page]
+%>
+<%- include('shell',{title,key:isLogin?'loginMethods':key}) %>
+<% if(saved){ %><p class="success" role="status">已保存，变更已生效。</p><% } %>
+<% if(page==='dashboard'){ %>
+  <section class="panel section">
+    <%- include('search') %>
+    <div class="tools"><% if(manager){ %><a class="add" href="/admin/settings">调整功能配置</a><% } %>
+      <button type="button" data-expand>全部收起</button>
+      <span><%= app.name %> · <%= locales[app.locale] %> · <%= ctx.adminVisible.length %> 项功能</span>
+    </div>
+    <div class="table-wrap">
+      <table aria-label="应用功能">
+        <thead><tr><th>功能名称</th><th>标识</th><th>排序</th><th>导航状态</th><th>规则项</th><th>操作</th></tr></thead>
+        <% for(const [group,children] of Object.entries(Object.groupBy(items,row=>row.group))){ %>
+        <tbody>
+          <tr class="branch"><th colspan="6"><button type="button" aria-expanded="true"><%= group %> <small><%= children.length %></small></button></th></tr>
+          <% for(const item of children){ %>
+          <tr><td><%= item.label %></td><td><%= item.key %></td><td><%= item.order %></td>
+            <td><span class="badge <%= item.hidden?'':'ok' %>"><%= item.hidden?'隐藏':'显示' %></span></td>
+            <td><%= combinedMenus.find(m=>m.key===item.key)?.rule||catalog[item.key].rule %></td>
+            <td class="actions"><% if(sections[item.key]){ %><a href="/admin/manage/<%= item.key %>">管理</a><% } %><% if(item.key!=='fees'){ %><a href="/admin/modules/<%= item.key %>">功能规则</a><% } %></td>
+          </tr>
+          <% } %>
+        </tbody>
+        <% } %>
+      </table>
+    </div>
+  <%- include('pager') %>
+  </section>
+<% } %>
+<% if(page==='settings'){ %>
+  <form class="panel" method="post" action="/admin/settings">
+    <%- include('fields') %>
+    <h2>基本信息</h2>
+    <div class="pair">
+      <label>应用名称<input name="name" required maxlength="80" value="<%= app.name %>"></label>
+      <label>默认语言<select name="locale"><% for(const [id,label] of Object.entries(locales)){ %>
+        <option value="<%= id %>" <%= app.locale===id?'selected':'' %>><%= label %></option>
+      <% } %></select></label>
+    </div>
+    <h2 class="section">功能开关</h2>
+    <p>发布后立即更新导航与客户端配置。关闭后保留已有规则和历史数据。</p>
+    <%- include('options',{checked:enabled,fieldName:'features'}) %>
+    <button class="primary">发布配置</button>
+  </form>
+<% } %>
+<% if(page==='navigation'){ %>
+  <section class="panel">
+    <%- include('search') %>
+    <form method="post">
+    <%- include('fields') %>
+    <h2>业务菜单</h2>
+    <p>按排序值从小到大排列，同名分组自动合并。隐藏仅影响侧栏，关闭功能请前往功能配置。</p>
+    <div class="table-wrap"><table class="nav-edit" aria-label="导航设置">
+    <thead><tr><th>功能</th><th>状态</th><th>显示名称</th><th>分组</th><th>排序</th><th>隐藏</th></tr></thead>
+    <tbody><% for(const item of items){ %>
+      <tr><td><%= combinedMenus.find(m=>m.key===item.key)?.label||features[item.key] %></td>
+        <td><span class="badge <%= ctx.adminVisible.includes(item.key)?'ok':'' %>"><%= ctx.adminVisible.includes(item.key)?'已开启':'未开启' %></span></td>
+        <td><input aria-label="显示名称" name="label_<%= item.key %>" maxlength="24" value="<%= item.label %>" required></td>
+        <td><input aria-label="分组" name="group_<%= item.key %>" maxlength="16" value="<%= item.group %>" required></td>
+        <td><input aria-label="排序" type="number" name="order_<%= item.key %>" min="0" max="9999" value="<%= item.order %>" required></td>
+        <td><input aria-label="隐藏" type="checkbox" name="hide_<%= item.key %>" value="yes" <%= item.hidden?'checked':'' %>></td>
+      </tr>
+    <% } %>
+    <% if(!items.length){ %><tr><td colspan="6" class="no-data">暂无符合条件的导航</td></tr><% } %>
+    </tbody></table></div>
+    <div class="bar section"><button name="reset" value="yes" formnovalidate>恢复全部默认导航</button><button class="primary" <%= items.length?"":"disabled" %>>保存本页导航</button></div>
+    </form>
+    <%- include('pager') %>
+  </section>
+<% } %>
+<% if(page==='module'){const def=catalog[key];const editable=manager||ctx.role==='operator' %>
+  <section class="panel">
+    <% if(isLogin){ %>
+      <div class="module-tabs" role="navigation" aria-label="登录方式">
+        <% for(const method of loginMethods){if(visible.includes(method)){ %>
+          <a href="/admin/modules/<%= method %>" <%= key===method?'aria-current=page':'' %>><%= features[method] %></a>
+        <% }} %>
+      </div>
+      <% if(manager){ %><a href="/admin/settings#login-methods">配置登录方式</a><% } %>
+    <% }else{ %>
+    <div class="bar"><h2><%= def.label %></h2><small><%= key %></small></div>
+    <% if(feeItems.some(item=>item.key===key)){ %><a class="primary" href="/admin/manage/fees">进入业务收费 →</a><% }else if(sections[key]){ %><a class="primary"  href="/admin/manage/<%= key %>">进入<%= sections[key] %> →</a><% }else{ %><p>这里管理客户端下发规则，实际业务功能按计划接入。</p><% } %>
+    <% } %>
+    <% if(key==='social'){ %><p>关注模式允许直接关注，双方互关即成为好友。好友验证模式须先申请，对方同意后自动互关。混合模式同时提供两种方式。</p>
+    <p>切换模式保留已有关系。私信和视频通话仅限互关好友，拉黑会解除双方关注。</p><% } %>
+    <form method="post" action="/admin/modules/<%= key %>">
+      <%- include('fields') %>
+      <label><%= def.rule %>
+        <select name="value" <%= editable?'':'disabled' %>>
+          <% for(const [id,label] of Object.entries(def.choices)){ %><option value="<%= id %>" <%= value===id?'selected':'' %>><%= label %></option><% } %>
+        </select>
+      </label>
+      <% if(editable){ %><button class="primary">发布规则</button><% } %>
+    </form>
+  </section>
+<% } %>
+<% if(page==='members'){ %>
+  <section class="panel">
+    <%- include('search') %>
+    <div class="tools">
+      <details class="add"><summary>添加成员</summary>
+        <p>使用邮箱授权已有账号。新账号需指定初始密码，已有账号的密码保持不变。</p>
+        <%- include('member',{member:null}) %>
+      </details>
+      <span>应用成员 <%= grid.total %> 人</span>
+    </div>
+    <div class="table-wrap"><table aria-label="应用成员">
+      <thead><tr><th>成员邮箱</th><th>角色</th><th>授权模块</th><th>操作</th></tr></thead>
+      <tbody><% for(const member of members){ %>
+        <tr><td><%= member.admin.email %></td><td><%= roles[member.role] %></td>
+        <td><%= member.modules?.map(id=>features[id]).join('、')||'全部模块' %></td>
+        <td class="actions"><details><summary>修改权限或移除</summary><strong><%= member.admin.email %></strong><%- include('member',{member}) %></details></td></tr>
+      <% } %></tbody>
+    </table></div>
+  <%- include('pager') %>
+  </section>
+<% } %>
+<% if(page==='audit'){ %>
+  <section class="panel">
+    <%- include('search') %>
+    <div class="tools"><strong>应用操作记录</strong><span>UTC+8</span></div>
+    <div class="table-wrap"><table data-paged aria-label="操作审计">
+    <thead><tr><th>操作时间</th><th>操作类型</th><th>管理员</th><th>请求编号</th><th>操作</th></tr></thead><tbody>
+    <% for(const log of logs){
+      const action=actions[log.action]||log.action
+    %>
+      <tr>
+        <td class="time"><%= log.createdAt.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %></td>
+        <td><%= action %></td><td><%= actors.find(a=>a.id===log.adminId)?.email||log.adminId %></td>
+        <td class="identifier"><%= log.requestId %></td><td class="actions">
+        <details><summary>查看详情</summary>
+          <p>请求编号　<%= log.requestId %></p>
+          <% if(log.detail){ %><pre><%= JSON.stringify(log.detail,null,2) %></pre><% } %>
+        </details>
+      </td></tr>
+    <% } %></tbody></table></div>
+    
+  <%- include('pager') %>
+  </section>
+<% } %>
+</main></div></body></html>

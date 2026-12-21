@@ -1,0 +1,69 @@
+<% const tab=grid.resource, request=tab==='requests', blocked=tab==='blocked', friends=tab==='friends'
+const [first,second,add,remove]={
+ following:['关注人','被关注人','新增关注','取消关注'],
+ followers:['用户','粉丝','新增粉丝','移除粉丝'],
+ friends:['用户','好友','新增好友','解除好友'],
+ requests:['申请人','接收人','新增好友申请','永久删除'],
+ blocked:['拉黑人','被拉黑人','新增拉黑','解除拉黑']
+}[tab]
+const warning={friends:'删除双方的关注，停止私信和通话。',requests:'仅删除申请记录，不改变现有好友关系。',blocked:'解除拉黑不会恢复之前的关注。'}[tab]||'仅移除这个方向的关注。如双方已互关，将同时解除好友并停止私信和通话。' %>
+<%- include('shell',{title:'用户关系'}) %>
+<% if(saved){ %><p class="success" role="status">已保存，变更已生效。</p><% } %>
+<section class="panel section">
+  <%- include('tabs',{tabs:panel.tabs}) %>
+  <% if(panel.owner){ %><p>当前用户　<strong><%= panel.owner.displayName %></strong>　<a href="?resource=<%= tab %>">查看全部用户</a></p><% } %>
+  <%- include('search') %>
+  <div class="tools">
+    <% if(ctx.manager&&(!request||mode!=='follow')){ %>
+    <details class="add"><summary><%= add %></summary>
+      <form method="post">
+        <%- include('fields') %>
+        <input type="hidden" name="resource" value="<%= tab %>">
+        <% if(panel.owner){ %><input type="hidden" name="userId" value="<%= grid.parentId %>"><p><%= first %>　<%= panel.owner.displayName %></p>
+        <% }else{ %><label><%= first %><input name="userId" required maxlength="36"></label><% } %>
+        <label><%= second %><input name="otherId" required data-scope="social" maxlength="36"></label>
+        <% if(request){ %><label>申请留言<textarea name="text" maxlength="500"></textarea></label>
+        <% }else if(blocked){ %><p>将解除双方关注、撤销待处理申请并停止通话。</p>
+        <% }else{ %><p><%= friends?'将直接建立双向关注。':'管理员可直接维护关注。' %>双方互关后可私信和通话。</p><% } %>
+        <button class="primary" name="action" value="relation">保存</button>
+      </form>
+    </details>
+    <% } %>
+    <a class="rule-link" href="/admin/modules/social">关系模式 · <%= catalog.social.choices[mode] %></a>
+    <span><%= request&&mode==='follow'?'当前模式仅可查阅和清理申请':'双方互关即为好友' %></span>
+  </div>
+  <div class="table-wrap">
+    <table data-paged aria-label="<%= panel.tabs[tab] %>">
+      <thead><tr><th><%= first %></th><th><%= second %></th><% if(request&&ctx.manager){ %><th>申请留言</th><% } %>
+        <th>状态</th><th><%= friends?'成为好友时间':'创建时间' %></th><% if(ctx.manager){ %><th>操作</th><% } %></tr></thead>
+      <tbody>
+      <% for(const row of panel.rows){ %>
+        <tr>
+          <% for(const id of [row.a,row.b]){const person=panel.people.get(id) %>
+          <td><% if(person?.avatarId&&ctx.role!=='viewer'&&ctx.visible.includes('media')){ %><img class="avatar" alt="" src="/admin/files/<%= ctx.app.id %>/<%= person.avatarId %>"><% } %>
+            <a href="?resource=<%= tab %>&amp;parentId=<%= id %>"><%= person?.displayName||'已注销用户' %></a></td>
+          <% } %>
+          <% if(request&&ctx.manager){ %><td><%= row.message||'—' %></td><% } %>
+          <td><span class="badge <%= row.reverseId||row.status==='accepted'?'ok':'' %>"><%= request?panel.states[row.status]:blocked?'已拉黑':row.reverseId?'互关好友':'单向关注' %></span></td>
+          <td><%= row.createdAt.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %></td>
+          <% if(ctx.manager){ %><td class="actions">
+            <% if(row.status==='pending'){ %>
+            <form method="post">
+              <%- include('fields') %>
+              <input type="hidden" name="resource" value="requests">
+              <input type="hidden" name="id" value="<%= row.id %>">
+              <% if(mode!=='follow'){ %><button name="action" value="accept">同意</button><% } %>
+              <button name="action" value="reject">拒绝</button>
+              <button name="action" value="cancel">撤销</button>
+            </form>
+            <% } %>
+            <%- include('delete',{row,resource:tab,removeLabel:remove,message:warning}) %>
+          </td><% } %>
+        </tr>
+      <% } %>
+      <% if(!panel.rows.length){ %><tr><td class="blank" colspan="6">暂无数据</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+  <%- include('pager') %>
+</section></main></div></body></html>

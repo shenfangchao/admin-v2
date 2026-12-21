@@ -1,0 +1,120 @@
+<%
+const date = value => value ? new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) : '—'
+function duration(seconds) {
+  const n = Math.max(0,Math.floor(seconds))
+  return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':')
+}
+const span = (start,end) => start ? duration(((end || panel.now) - start)/1000) : '—'
+%>
+<%- include('shell',{title:sections[key]}) %>
+<% if(saved){ %><p class="success" role="status">操作已完成。</p><% } %>
+<section class="panel section">
+  <%- include('tabs',{tabs:panel.tabs}) %>
+  <% if(grid.resource==='policy'){ %>
+    <div class="call-summary">
+      <div>声网凭证<strong><%= panel.ready?'格式已就绪':'未配置或格式无效' %></strong></div>
+      <div>声网 App ID<strong><%= panel.masked %></strong></div>
+      <div>当前范围<strong><%= panel.modes[panel.mode] %></strong></div>
+      <div>白名单正常用户<strong><%= panel.count %> 人</strong></div>
+    </div>
+    <p>凭证状态只检查服务端配置格式。呼叫双方须在本应用内互关，账号正常且未拉黑，对方在线并空闲。</p>
+    <form method="post" class="call-policy">
+      <%- include('fields') %>
+      <input type="hidden" name="policyVersion" value="<%= panel.version %>">
+      <label>开放范围 · <%= ctx.app.name %>（<%= ctx.app.publicId %>）
+        <select name="mode">
+          <% for(const [value,label] of Object.entries(panel.modes)){ %>
+            <option value="<%= value %>" <%= panel.mode===value?'selected':'' %>><%= label %></option>
+          <% } %>
+        </select>
+      </label>
+      <p>仅白名单模式要求双方都在名单内。切换范围会保留名单。<a href="?resource=members">管理白名单</a></p>
+      <p>关闭后停止新呼叫、接听和签发凭证，已签发的凭证在有效期内仍可能使用。</p>
+      <button class="primary" name="action" value="policy">保存范围</button>
+    </form>
+    <p>响铃上限 <%= panel.ringMs/1000 %> 秒　心跳断线判定 <%= panel.disconnectMs/1000 %> 秒　通话凭证有效期 <%= panel.tokenSeconds %> 秒</p>
+  <% }else if(grid.resource==='stats'){ %>
+    <% const stats=panel.stats, rate=n=>stats.total?(n*100/stats.total).toFixed(1)+'%':'—' %>
+    <form class="search" method="get">
+      <input type="hidden" name="resource" value="stats">
+      <label>发起时间<select name="status"><option value="">全部时间</option>
+        <% for(const [value,label] of Object.entries(grid.options)){ %>
+          <option value="<%= value %>" <%= grid.status===value?'selected':'' %>><%= label %></option>
+        <% } %>
+      </select></label>
+      <button type="submit" class="primary">查询</button>
+    </form>
+    <div class="call-summary">
+      <div>呼叫总数<strong><%= stats.total %></strong></div>
+      <div>已接通<strong><%= stats.answered %></strong></div>
+      <div>接通率<strong><%= rate(stats.answered) %></strong></div>
+      <div>拒接率<strong><%= rate(stats.counts.rejected||0) %></strong></div>
+      <div>未接来电<strong><%= stats.counts.missed||0 %></strong></div>
+      <div>通话总时长<strong><%= duration(stats.seconds) %></strong></div>
+      <div>平均接通时长<strong><%= stats.answered?duration(stats.seconds/stats.answered):'—' %></strong></div>
+    </div>
+    <p>比率以所选时段发起且保留的全部呼叫为分母。接通按接听时间统计，时长不含响铃，通话中按查询时刻计算。主叫取消不计入未接。</p>
+    <table aria-label="状态分布"><thead><tr><th>通话状态</th><th>次数</th><th>占比</th></tr></thead>
+      <tbody><% for(const [status,name] of Object.entries(panel.states)){ const n=stats.counts[status]||0 %>
+        <tr><td><%= name %></td><td><%= n %></td><td><%= rate(n) %></td></tr>
+      <% } %></tbody>
+    </table>
+  <% }else if(grid.resource==='members'){ %>
+    <%- include('search') %>
+    <div class="tools">
+      <strong>当前范围 · <%= panel.modes[panel.mode] %></strong>
+      <span>名单内正常用户 <%= panel.count %> 人</span>
+      <a href="?resource=policy">修改开放范围</a>
+    </div>
+    <% if(panel.mode!=='selected'){ %><p>当前名单不限制通话。将开放范围设为“仅白名单用户”后生效。</p><% } %>
+    <div class="table-wrap"><table data-paged aria-label="用户白名单">
+      <thead><tr><th>昵称</th><th>用户 ID</th><th>账号状态</th><th>名单状态</th><th>操作</th></tr></thead>
+      <tbody><% for(const user of panel.users){ const listed=panel.ids.has(user.id) %>
+        <tr><td><strong><%= user.displayName %></strong></td><td class="identifier"><%= user.id %></td>
+          <td><%= user.status==='active'?'正常':'已停用' %></td>
+          <td><span class="badge <%= listed?'ok':'' %>"><%= listed?'已加入':'未加入' %></span></td>
+          <td class="actions">
+            <% if(listed||user.status==='active'){ %>
+              <form method="post">
+                <%- include('fields') %>
+                <input type="hidden" name="policyVersion" value="<%= panel.version %>">
+                <input type="hidden" name="memberId" value="<%= user.id %>">
+                <button name="action" value="<%= listed?'remove':'allow' %>"><%= listed?'移出白名单':'加入白名单' %></button>
+              </form>
+            <% } %>
+          </td>
+        </tr>
+      <% } %></tbody>
+    </table></div>
+    <%- include('pager') %>
+  <% }else{ %>
+    <%- include('search') %>
+    <div class="tools"><span>共 <%= grid.total %> 条通话记录</span><a class="rule-link" href="/admin/modules/calls">功能规则</a></div>
+    <div class="table-wrap"><table data-paged aria-label="通话记录">
+      <thead><tr><th>主叫</th><th>被叫</th><th>状态</th><th>发起时间</th><th>接听时间</th><th>结束时间</th><th>通话时长</th><th>操作</th></tr></thead>
+      <tbody><% for(const row of panel.rows){
+        const label=panel.states[row.status]||row.status
+        const elapsed=span(row.acceptedAt,row.effectiveEnd)
+      %>
+        <tr><td><strong><%= row.callerName %></strong></td><td><%= row.calleeName %></td>
+          <td><span class="badge <%= row.status==='accepted'?'ok':row.status==='missed'?'warn':'' %>"><%= label %></span></td>
+          <td class="time"><%= date(row.createdAt) %></td><td class="time"><%= date(row.acceptedAt) %></td>
+          <td class="time"><%= date(row.effectiveEnd) %></td><td><%= elapsed %></td>
+          <td class="actions">
+            <details><summary>查看详情</summary>
+              <strong><%= row.callerName %> → <%= row.calleeName %> · <%= label %></strong>
+              <p>通话 ID　<%= row.id %></p>
+              <p>主叫 ID　<%= row.callerId %></p><p>被叫 ID　<%= row.calleeId %></p>
+              <p>发起时间　<%= date(row.createdAt) %></p><p>接听时间　<%= date(row.acceptedAt) %></p>
+              <p>结束时间　<%= date(row.effectiveEnd) %></p>
+              <p>等待时长　<%= span(row.createdAt,row.acceptedAt||row.effectiveEnd) %></p><p>通话时长　<%= elapsed %></p>
+              <% if(row.effectiveEnd&&!row.endedAt){ %><p>按超时期限计算，等待服务端结算。</p><% } %>
+            </details>
+            <% if(ctx.manager&&row.endedAt){ %><%- include('delete',{row,message:'永久删除已结束的通话记录，统计将同步变化。'}) %><% } %>
+          </td>
+        </tr>
+      <% } %></tbody>
+    </table></div>
+    <%- include('pager') %>
+  <% } %>
+</section></main></div></body></html>

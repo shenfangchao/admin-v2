@@ -1,0 +1,1789 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model App {
+  pushConfig                 PushConfig?
+  pushDevices                PushDevice[]
+  pushPreferences            PushPreference[]
+  pushJobs                   PushJob[]
+  chatGroups                 ChatGroup[]
+  businessFees               BusinessFee[]
+  businessUsages             BusinessUsage[]
+  placeLists                 PlaceList[]
+  placeNotes                 PlaceNote[]
+  placeRelations             UserPlace[]
+  driftBottles               DriftBottle[]
+  driftBottleReplies         DriftBottleReply[]
+  driftBottleUsage           DriftBottleUsage[]
+  driftBottleCatches         DriftBottleCatch[]
+  userInteractions           UserInteraction[]
+  connectionRequests         ConnectionRequest[]
+  conversationStates         ConversationState[]
+  directGiftDeliveries       DirectGiftDelivery[]
+  appSettingByAppId          AppSetting[]          @relation("AppSetting_appId")
+  resourceSchemaByAppId      ResourceSchema[]      @relation("ResourceSchema_appId")
+  userFollowByAppId          UserFollow[]          @relation("UserFollow_appId")
+  userBlockByAppId           UserBlock[]           @relation("UserBlock_appId")
+  notificationByAppId        Notification[]        @relation("Notification_appId")
+  discoverItemByAppId        DiscoverItem[]        @relation("DiscoverItem_appId")
+  discoverMediaByAppId       DiscoverMedia[]       @relation("DiscoverMedia_appId")
+  discoverFavoriteByAppId    DiscoverFavorite[]    @relation("DiscoverFavorite_appId")
+  discoverLikeByAppId        DiscoverLike[]        @relation("DiscoverLike_appId")
+  discoverParticipantByAppId DiscoverParticipant[] @relation("DiscoverParticipant_appId")
+  contentByAppId             Content[]             @relation("Content_appId")
+  contentMediaByAppId        ContentMedia[]        @relation("ContentMedia_appId")
+  commentByAppId             Comment[]             @relation("Comment_appId")
+  contentReactionByAppId     ContentReaction[]     @relation("ContentReaction_appId")
+  contentBookmarkByAppId     ContentBookmark[]     @relation("ContentBookmark_appId")
+  contentUnlockByAppId       ContentUnlock[]       @relation("ContentUnlock_appId")
+  userRecordByAppId          UserRecord[]          @relation("UserRecord_appId")
+  budgetByAppId              Budget[]              @relation("Budget_appId")
+  expenseByAppId             Expense[]             @relation("Expense_appId")
+  roomByAppId                Room[]                @relation("Room_appId")
+  roomMemberByAppId          RoomMember[]          @relation("RoomMember_appId")
+  roomInvitationByAppId      RoomInvitation[]      @relation("RoomInvitation_appId")
+  roomReservationByAppId     RoomReservation[]     @relation("RoomReservation_appId")
+  roomAccessPassByAppId      RoomAccessPass[]      @relation("RoomAccessPass_appId")
+  roomMessageByAppId         RoomMessage[]         @relation("RoomMessage_appId")
+  conversationByAppId        Conversation[]        @relation("Conversation_appId")
+  conversationMemberByAppId  ConversationMember[]  @relation("ConversationMember_appId")
+  directMessageByAppId       DirectMessage[]       @relation("DirectMessage_appId")
+  walletByAppId              Wallet[]              @relation("Wallet_appId")
+  walletTransactionByAppId   WalletTransaction[]   @relation("WalletTransaction_appId")
+  dailyRewardClaimByAppId    DailyRewardClaim[]    @relation("DailyRewardClaim_appId")
+  userReferralByAppId        UserReferral[]        @relation("UserReferral_appId")
+  storeProductByAppId        StoreProduct[]        @relation("StoreProduct_appId")
+  purchaseTransactionByAppId PurchaseTransaction[] @relation("PurchaseTransaction_appId")
+  catalogProductByAppId      CatalogProduct[]      @relation("CatalogProduct_appId")
+  shopOrderByAppId           ShopOrder[]           @relation("ShopOrder_appId")
+  inventoryItemByAppId       InventoryItem[]       @relation("InventoryItem_appId")
+  userEquipmentByAppId       UserEquipment[]       @relation("UserEquipment_appId")
+  leaderboardByAppId         Leaderboard[]         @relation("Leaderboard_appId")
+  poolMatchByAppId           PoolMatch[]           @relation("PoolMatch_appId")
+  users                      User[]
+  signup                     SignupConfig?
+  documents                  LegalDocument[]
+  tickets                    Ticket[]
+  blobs                      MediaBlob[]
+  challenges                 Challenge[]
+  navigation                 Json?
+  id                         String                @id @default(uuid()) @db.Char(36)
+  publicId                   String                @unique @db.VarChar(48)
+  name                       String                @db.VarChar(80)
+  locale                     String                @db.VarChar(24)
+  active                     Boolean               @default(true)
+  revision                   Int                   @default(1)
+  createdAt                  DateTime              @default(now())
+  keys                       AppKey[]
+  features                   AppFeature[]
+  versions                   AppConfigRevision[]
+  members                    Membership[]
+  sessions                   AdminSession[]
+}
+
+model AppKey {
+  id        String    @id @default(uuid())
+  appId     String    @db.Char(36)
+  app       App       @relation(fields: [appId], references: [id])
+  keyHash   String    @unique @db.Char(64)
+  prefix    String    @db.VarChar(12)
+  expiresAt DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([appId])
+}
+
+model AppFeature {
+  appId   String  @db.Char(36)
+  app     App     @relation(fields: [appId], references: [id])
+  key     String  @db.VarChar(48)
+  enabled Boolean
+  config  Json
+
+  @@id([appId, key])
+}
+
+model AppConfigRevision {
+  appId     String   @db.Char(36)
+  app       App      @relation(fields: [appId], references: [id])
+  revision  Int
+  snapshot  Json
+  adminId   String   @db.Char(36)
+  createdAt DateTime @default(now())
+
+  @@id([appId, revision])
+}
+
+enum Role {
+  PLATFORM
+  MEMBER
+}
+
+model Admin {
+  id           String         @id @default(uuid()) @db.Char(36)
+  email        String         @unique
+  passwordHash String
+  role         Role           @default(MEMBER)
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  sessions     AdminSession[]
+  memberships  Membership[]
+}
+
+model Membership {
+  modules Json?
+  appId   String @db.Char(36)
+  adminId String @db.Char(36)
+  app     App    @relation(fields: [appId], references: [id])
+  admin   Admin  @relation(fields: [adminId], references: [id])
+  role    String @default("viewer")
+
+  @@id([adminId, appId])
+}
+
+model AdminSession {
+  hash      String    @id @db.Char(64)
+  adminId   String    @db.Char(36)
+  admin     Admin     @relation(fields: [adminId], references: [id])
+  appId     String?   @db.Char(36)
+  app       App?      @relation(fields: [appId], references: [id])
+  version   Int       @default(1)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  detail    Json?
+  id        String   @id @default(uuid())
+  adminId   String   @db.Char(36)
+  appId     String?  @db.Char(36)
+  action    String
+  requestId String
+  createdAt DateTime @default(now())
+
+  @@index([appId, createdAt, id])
+  @@index([requestId])
+}
+
+model User {
+  pushDevices                 PushDevice[]
+  pushPreferences             PushPreference[]
+  pushJobs                    PushJob[]
+  chatMemberships             ChatGroupMember[]
+  chatGroupMessages           ChatGroupMessage[]
+  businessUsages              BusinessUsage[]
+  placeLists                  PlaceList[]
+  placeListMembers            PlaceListMember[]
+  placeRelations              UserPlace[]
+  videoPresence               VideoPresence?
+  outgoingVideoCalls          VideoCall[]           @relation("VideoCaller")
+  incomingVideoCalls          VideoCall[]           @relation("VideoCallee")
+  driftBottles                DriftBottle[]
+  driftBottleReplies          DriftBottleReply[]
+  driftBottleUsage            DriftBottleUsage[]
+  driftBottleCatches          DriftBottleCatch[]
+  interactionsSent            UserInteraction[]     @relation("InteractionOwner")
+  interactionsReceived        UserInteraction[]     @relation("InteractionTarget")
+  requestsSent                ConnectionRequest[]   @relation("RequestSender")
+  requestsReceived            ConnectionRequest[]   @relation("RequestRecipient")
+  conversationStates          ConversationState[]
+  directGiftsReceived         DirectGiftDelivery[]
+  userFollowByFollowerId      UserFollow[]          @relation("UserFollow_followerId")
+  userFollowByFollowingId     UserFollow[]          @relation("UserFollow_followingId")
+  userBlockByBlockerId        UserBlock[]           @relation("UserBlock_blockerId")
+  userBlockByBlockedId        UserBlock[]           @relation("UserBlock_blockedId")
+  notificationByUserId        Notification[]        @relation("Notification_userId")
+  discoverItemByOwnerId       DiscoverItem[]        @relation("DiscoverItem_ownerId")
+  discoverFavoriteByUserId    DiscoverFavorite[]    @relation("DiscoverFavorite_userId")
+  discoverLikeByUserId        DiscoverLike[]        @relation("DiscoverLike_userId")
+  discoverParticipantByUserId DiscoverParticipant[] @relation("DiscoverParticipant_userId")
+  contentByAuthorId           Content[]             @relation("Content_authorId")
+  commentByAuthorId           Comment[]             @relation("Comment_authorId")
+  contentReactionByUserId     ContentReaction[]     @relation("ContentReaction_userId")
+  contentBookmarkByUserId     ContentBookmark[]     @relation("ContentBookmark_userId")
+  contentUnlockByUserId       ContentUnlock[]       @relation("ContentUnlock_userId")
+  userRecordByUserId          UserRecord[]          @relation("UserRecord_userId")
+  budgetByUserId              Budget[]              @relation("Budget_userId")
+  expenseByUserId             Expense[]             @relation("Expense_userId")
+  roomByHostId                Room[]                @relation("Room_hostId")
+  roomMemberByUserId          RoomMember[]          @relation("RoomMember_userId")
+  roomInvitationByInviterId   RoomInvitation[]      @relation("RoomInvitation_inviterId")
+  roomInvitationByInviteeId   RoomInvitation[]      @relation("RoomInvitation_inviteeId")
+  roomReservationByUserId     RoomReservation[]     @relation("RoomReservation_userId")
+  roomAccessPassByUserId      RoomAccessPass[]      @relation("RoomAccessPass_userId")
+  roomMessageBySenderId       RoomMessage[]         @relation("RoomMessage_senderId")
+  conversationMemberByUserId  ConversationMember[]  @relation("ConversationMember_userId")
+  directMessageBySenderId     DirectMessage[]       @relation("DirectMessage_senderId")
+  walletByUserId              Wallet[]              @relation("Wallet_userId")
+  walletTransactionByUserId   WalletTransaction[]   @relation("WalletTransaction_userId")
+  dailyRewardClaimByUserId    DailyRewardClaim[]    @relation("DailyRewardClaim_userId")
+  userReferralByInviterId     UserReferral[]        @relation("UserReferral_inviterId")
+  userReferralByInviteeId     UserReferral[]        @relation("UserReferral_inviteeId")
+  purchaseTransactionByUserId PurchaseTransaction[] @relation("PurchaseTransaction_userId")
+  shopOrderByUserId           ShopOrder[]           @relation("ShopOrder_userId")
+  inventoryItemByUserId       InventoryItem[]       @relation("InventoryItem_userId")
+  userEquipmentByUserId       UserEquipment[]       @relation("UserEquipment_userId")
+  poolMatchByReporterId       PoolMatch[]           @relation("PoolMatch_reporterId")
+  poolMatchByHostId           PoolMatch[]           @relation("PoolMatch_hostId")
+  poolMatchByChallengerId     PoolMatch[]           @relation("PoolMatch_challengerId")
+  poolMatchByWinnerId         PoolMatch[]           @relation("PoolMatch_winnerId")
+  gameScores                  Json?                 @map("game_scores")
+  externalId                  String?
+  avatarUrl                   String?               @map("avatar_url") @db.VarChar(1000)
+  gender                      String?
+  birthDate                   DateTime?
+  locale                      String?
+  inviteCode                  String?               @db.VarChar(32)
+  sortOrder                   Int?
+  attributes                  Json                  @default("{}")
+  deletedAt                   DateTime?             @map("deleted_at")
+  id                          String                @id @default(uuid()) @db.Char(36)
+  appId                       String                @db.Char(36)
+  app                         App                   @relation(fields: [appId], references: [id])
+  status                      String                @default("active")
+  displayName                 String                @db.VarChar(80)
+  bio                         String                @default("") @db.VarChar(500)
+  avatarId                    String?               @db.Char(36)
+  avatar                      Media?                @relation("Avatar", fields: [appId, avatarId], references: [appId, id], onDelete: Restrict)
+  createdAt                   DateTime              @default(now())
+  updatedAt                   DateTime              @updatedAt
+  identities                  Identity[]
+  sessions                    UserSession[]
+  logins                      LoginLog[]
+  signup                      SignupProfile?
+  media                       Media[]               @relation("Owned")
+  acceptances                 Acceptance[]
+
+  @@unique([appId, inviteCode])
+  @@unique([appId, externalId])
+  @@unique([appId, id])
+  @@index([appId, status, createdAt])
+}
+
+model Identity {
+  appId        String  @db.Char(36)
+  userId       String  @db.Char(36)
+  provider     String  @db.VarChar(16)
+  subject      String  @db.VarChar(190)
+  passwordHash String?
+  user         User    @relation(fields: [appId, userId], references: [appId, id], onDelete: Cascade)
+
+  @@id([appId, provider, subject])
+  @@unique([appId, userId, provider])
+}
+
+model Challenge {
+  appId     String   @db.Char(36)
+  app       App      @relation(fields: [appId], references: [id])
+  subject   String
+  hash      String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+
+  @@id([appId, subject])
+}
+
+model UserSession {
+  id          String    @id @default(uuid())
+  appId       String    @db.Char(36)
+  userId      String    @db.Char(36)
+  user        User      @relation(fields: [appId, userId], references: [appId, id], onDelete: Cascade)
+  accessHash  String    @unique @db.Char(64)
+  refreshHash String    @unique @db.Char(64)
+  accessUntil DateTime
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  deviceId    String?
+
+  @@index([appId, userId])
+}
+
+model LoginLog {
+  id        String   @id @default(uuid())
+  appId     String   @db.Char(36)
+  userId    String   @db.Char(36)
+  user      User     @relation(fields: [appId, userId], references: [appId, id], onDelete: Cascade)
+  provider  String
+  createdAt DateTime @default(now())
+
+  @@index([appId, createdAt])
+}
+
+model SignupConfig {
+  appId        String  @id @db.Char(36)
+  app          App     @relation(fields: [appId], references: [id])
+  revision     Int
+  registration Boolean
+  email        Boolean
+  steps        Json
+  tags         Json
+  minInterests Int
+}
+
+model SignupProfile {
+  appId       String    @db.Char(36)
+  userId      String    @db.Char(36)
+  user        User      @relation(fields: [appId, userId], references: [appId, id], onDelete: Cascade)
+  revision    Int
+  draft       Json
+  completedAt DateTime?
+
+  @@id([appId, userId])
+}
+
+model LegalDocument {
+  appId         String   @db.Char(36)
+  app           App      @relation(fields: [appId], references: [id])
+  locale        String   @db.VarChar(24)
+  revision      Int
+  userAgreement String   @db.LongText
+  privacyPolicy String   @db.LongText
+  createdAt     DateTime @default(now())
+
+  @@id([appId, locale, revision])
+}
+
+model Acceptance {
+  appId     String   @db.Char(36)
+  userId    String   @db.Char(36)
+  user      User     @relation(fields: [appId, userId], references: [appId, id], onDelete: Cascade)
+  locale    String   @db.VarChar(24)
+  revision  Int
+  createdAt DateTime @default(now())
+
+  @@id([appId, userId, locale, revision])
+}
+
+// 独立于应用生命周期，应用永久删除后仍可重试清理。
+model MediaCleanup {
+  objectKey String   @id @db.VarChar(255)
+  appId     String   @db.Char(36)
+  dueAt     DateTime
+
+  @@index([dueAt])
+}
+
+model MediaBlob {
+  appId String  @db.Char(36)
+  app   App     @relation(fields: [appId], references: [id])
+  hash  String  @db.Char(64)
+  data  Bytes?  @db.LongBlob
+  objectKey String? @unique @db.VarChar(255)
+  files Media[]
+
+  @@id([appId, hash])
+}
+
+model Media {
+  groupAvatars            ChatGroup[]
+  groupImages             ChatGroupMessage[]
+  placeListCovers         PlaceList[]
+  discoverMediaByMediaId  DiscoverMedia[]    @relation("DiscoverMedia_mediaId")
+  contentMediaByMediaId   ContentMedia[]     @relation("ContentMedia_mediaId")
+  expenseByReceiptMediaId Expense[]          @relation("Expense_receiptMediaId")
+  roomByAudioMediaId      Room[]             @relation("Room_audioMediaId")
+  category                String             @default("image")
+  publicUrl               String             @default("") @db.VarChar(1000)
+  status                  String             @default("active")
+  attributes              Json               @default("{}")
+  deletedAt               DateTime?
+  width                   Int?
+  height                  Int?
+  durationMs              Int?
+  id                      String             @id @default(uuid()) @db.Char(36)
+  appId                   String             @db.Char(36)
+  ownerId                 String?            @db.Char(36)
+  owner                   User?              @relation("Owned", fields: [appId, ownerId], references: [appId, id], onDelete: Restrict)
+  shared                  Boolean            @default(false)
+  hash                    String             @db.Char(64)
+  blob                    MediaBlob          @relation(fields: [appId, hash], references: [appId, hash], onDelete: Restrict)
+  mime                    String
+  size                    Int
+  avatars                 User[]             @relation("Avatar")
+  createdAt               DateTime           @default(now())
+
+  @@unique([appId, id])
+  @@index([appId, createdAt])
+}
+
+model Ticket {
+  id         String   @id @default(uuid())
+  appId      String   @db.Char(36)
+  app        App      @relation(fields: [appId], references: [id])
+  kind       String
+  reporterId String?
+  targetType String?
+  targetId   String?
+  reason     String
+  detail     String   @db.Text
+  contact    String?
+  status     String   @default("pending")
+  result     String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([appId, kind, createdAt])
+  @@index([appId, reporterId])
+}
+
+model AppSetting {
+  id        String   @id @default(uuid()) @db.Char(36)
+  appId     String   @map("app_id") @db.Char(36)
+  key       String   @db.VarChar(128)
+  value     Json
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation App @relation("AppSetting_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "app_settings_app_id_fkey")
+
+  @@unique([appId, key])
+  @@map("app_settings")
+}
+
+model ResourceSchema {
+  id            String   @id @default(uuid()) @db.Char(36)
+  appId         String   @map("app_id") @db.Char(36)
+  resourceGroup String   @map("resource_group") @db.VarChar(64)
+  kind          String   @db.VarChar(64)
+  version       Int      @default(1)
+  schema        Json
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation App @relation("ResourceSchema_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "resource_schemas_app_id_fkey")
+
+  @@unique([appId, resourceGroup, kind, version])
+  @@index([appId, resourceGroup, kind, active])
+  @@map("resource_schemas")
+}
+
+model UserFollow {
+  id          String   @id @default(uuid()) @db.Char(36)
+  appId       String   @map("app_id") @db.Char(36)
+  followerId  String   @map("follower_id") @db.Char(36)
+  followingId String   @map("following_id") @db.Char(36)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation       App  @relation("UserFollow_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_follows_app_id_fkey")
+  followerIdRelation  User @relation("UserFollow_followerId", fields: [followerId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_follows_follower_id_fkey")
+  followingIdRelation User @relation("UserFollow_followingId", fields: [followingId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_follows_following_id_fkey")
+
+  @@unique([appId, followerId, followingId])
+  @@index([appId, followingId])
+  @@map("user_follows")
+}
+
+model UserBlock {
+  id        String   @id @default(uuid()) @db.Char(36)
+  appId     String   @map("app_id") @db.Char(36)
+  blockerId String   @map("blocker_id") @db.Char(36)
+  blockedId String   @map("blocked_id") @db.Char(36)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation     App  @relation("UserBlock_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_blocks_app_id_fkey")
+  blockerIdRelation User @relation("UserBlock_blockerId", fields: [blockerId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_blocks_blocker_id_fkey")
+  blockedIdRelation User @relation("UserBlock_blockedId", fields: [blockedId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_blocks_blocked_id_fkey")
+
+  @@unique([appId, blockerId, blockedId])
+  @@index([appId, blockedId])
+  @@map("user_blocks")
+}
+
+model Notification {
+  id         String    @id @default(uuid()) @db.Char(36)
+  appId      String    @map("app_id") @db.Char(36)
+  userId     String    @map("user_id") @db.Char(36)
+  type       String    @db.VarChar(64)
+  title      String    @db.VarChar(255)
+  body       String    @db.Text
+  targetType String?   @map("target_type") @db.VarChar(64)
+  targetId   String?   @map("target_id") @db.VarChar(191)
+  data       Json
+  dismissedAt DateTime? @map("dismissed_at") @db.DateTime(3)
+  readAt     DateTime? @map("read_at") @db.DateTime(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("Notification_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "notifications_app_id_fkey")
+  userIdRelation User @relation("Notification_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "notifications_user_id_fkey")
+
+  @@index([appId, userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model DiscoverItem {
+  placeListItems  PlaceListItem[]
+  placeNotes      PlaceNote[]
+  placeRelations  UserPlace[]
+  id              String          @id @default(uuid()) @db.Char(36)
+  appId           String          @map("app_id") @db.Char(36)
+  externalId      String?         @map("external_id") @db.VarChar(191)
+  ownerId         String?         @map("owner_id") @db.Char(36)
+  kind            String          @db.VarChar(64)
+  section         String?         @db.VarChar(64)
+  title           String          @db.VarChar(255)
+  subtitle        String?         @db.VarChar(500)
+  description     String?         @db.LongText
+  coverUrl        String?         @map("cover_url") @db.VarChar(1000)
+  locationName    String?         @map("location_name") @db.VarChar(255)
+  locationAddress String?         @map("location_address") @db.VarChar(500)
+  latitude        Decimal?        @db.Decimal(10, 7)
+  longitude       Decimal?        @db.Decimal(10, 7)
+  startAt         DateTime?       @map("start_at") @db.DateTime(3)
+  endAt           DateTime?       @map("end_at") @db.DateTime(3)
+  scheduleLabel   String?         @map("schedule_label") @db.VarChar(255)
+  rating          Decimal?        @db.Decimal(3, 2)
+  reviewCount     Int             @default(0) @map("review_count")
+  likeCount       Int             @default(0) @map("like_count")
+  favoriteCount   Int             @default(0) @map("favorite_count")
+  commentCount    Int             @default(0) @map("comment_count")
+  isPaid          Boolean         @default(false) @map("is_paid")
+  price           Decimal?        @db.Decimal(18, 2)
+  currency        String?         @db.VarChar(8)
+  tags            Json
+  sortOrder       Int             @default(0) @map("sort_order")
+  status          String          @default("published") @db.VarChar(32)
+  schemaVersion   Int             @default(1) @map("schema_version")
+  attributes      Json
+  publishedAt     DateTime?       @map("published_at") @db.DateTime(3)
+  deletedAt       DateTime?       @map("deleted_at") @db.DateTime(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation                       App                   @relation("DiscoverItem_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_items_app_id_fkey")
+  ownerIdRelation                     User?                 @relation("DiscoverItem_ownerId", fields: [ownerId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "discover_items_owner_id_fkey")
+  discoverMediaByDiscoverItemId       DiscoverMedia[]       @relation("DiscoverMedia_discoverItemId")
+  discoverFavoriteByDiscoverItemId    DiscoverFavorite[]    @relation("DiscoverFavorite_discoverItemId")
+  discoverLikeByDiscoverItemId        DiscoverLike[]        @relation("DiscoverLike_discoverItemId")
+  discoverParticipantByDiscoverItemId DiscoverParticipant[] @relation("DiscoverParticipant_discoverItemId")
+  commentByDiscoverItemId             Comment[]             @relation("Comment_discoverItemId")
+  roomByDiscoverItemId                Room[]                @relation("Room_discoverItemId")
+
+  @@unique([appId, externalId])
+  @@index([appId, kind, section, status, deletedAt])
+  @@index([appId, sortOrder])
+  @@map("discover_items")
+}
+
+model DiscoverMedia {
+  id             String   @id @default(uuid()) @db.Char(36)
+  appId          String   @map("app_id") @db.Char(36)
+  discoverItemId String   @map("discover_item_id") @db.Char(36)
+  mediaId        String   @map("media_id") @db.Char(36)
+  role           String   @default("gallery") @db.VarChar(32)
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation          App          @relation("DiscoverMedia_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_media_app_id_fkey")
+  discoverItemIdRelation DiscoverItem @relation("DiscoverMedia_discoverItemId", fields: [discoverItemId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_media_discover_item_id_fkey")
+  mediaIdRelation        Media        @relation("DiscoverMedia_mediaId", fields: [mediaId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_media_media_id_fkey")
+
+  @@unique([appId, discoverItemId, mediaId, role])
+  @@index([appId, discoverItemId, sortOrder])
+  @@map("discover_media")
+}
+
+model DiscoverFavorite {
+  id             String   @id @default(uuid()) @db.Char(36)
+  appId          String   @map("app_id") @db.Char(36)
+  discoverItemId String   @map("discover_item_id") @db.Char(36)
+  userId         String   @map("user_id") @db.Char(36)
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation          App          @relation("DiscoverFavorite_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_favorites_app_id_fkey")
+  discoverItemIdRelation DiscoverItem @relation("DiscoverFavorite_discoverItemId", fields: [discoverItemId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_favorites_discover_item_id_fkey")
+  userIdRelation         User         @relation("DiscoverFavorite_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_favorites_user_id_fkey")
+
+  @@unique([appId, discoverItemId, userId])
+  @@index([appId, userId])
+  @@map("discover_favorites")
+}
+
+model DiscoverLike {
+  id             String   @id @default(uuid()) @db.Char(36)
+  appId          String   @map("app_id") @db.Char(36)
+  discoverItemId String   @map("discover_item_id") @db.Char(36)
+  userId         String   @map("user_id") @db.Char(36)
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation          App          @relation("DiscoverLike_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_likes_app_id_fkey")
+  discoverItemIdRelation DiscoverItem @relation("DiscoverLike_discoverItemId", fields: [discoverItemId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_likes_discover_item_id_fkey")
+  userIdRelation         User         @relation("DiscoverLike_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_likes_user_id_fkey")
+
+  @@unique([appId, discoverItemId, userId])
+  @@index([appId, userId])
+  @@map("discover_likes")
+}
+
+model DiscoverParticipant {
+  id             String   @id @default(uuid()) @db.Char(36)
+  appId          String   @map("app_id") @db.Char(36)
+  discoverItemId String   @map("discover_item_id") @db.Char(36)
+  userId         String   @map("user_id") @db.Char(36)
+  status         String   @default("joined") @db.VarChar(32)
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation          App          @relation("DiscoverParticipant_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_participants_app_id_fkey")
+  discoverItemIdRelation DiscoverItem @relation("DiscoverParticipant_discoverItemId", fields: [discoverItemId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_participants_discover_item_id_fkey")
+  userIdRelation         User         @relation("DiscoverParticipant_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "discover_participants_user_id_fkey")
+
+  @@unique([appId, discoverItemId, userId])
+  @@index([appId, userId, status])
+  @@map("discover_participants")
+}
+
+model Content {
+  placeNote     PlaceNote?
+  id            String     @id @default(uuid()) @db.Char(36)
+  appId         String     @map("app_id") @db.Char(36)
+  externalId    String?    @map("external_id") @db.VarChar(191)
+  authorId      String     @map("author_id") @db.Char(36)
+  kind          String     @db.VarChar(64)
+  title         String?    @db.VarChar(255)
+  summary       String?    @db.VarChar(1000)
+  body          String?    @db.LongText
+  bodyJson      Json?      @map("body_json")
+  coverUrl      String?    @map("cover_url") @db.VarChar(1000)
+  locationName  String?    @map("location_name") @db.VarChar(255)
+  visibility    String     @default("public") @db.VarChar(32)
+  status        String     @default("published") @db.VarChar(32)
+  isPaid        Boolean    @default(false) @map("is_paid")
+  price         Decimal    @default(0) @db.Decimal(18, 2)
+  currency      String     @default("COIN") @db.VarChar(8)
+  tags          Json
+  likeCount     Int        @default(0) @map("like_count")
+  commentCount  Int        @default(0) @map("comment_count")
+  viewCount     Int        @default(0) @map("view_count")
+  bookmarkCount Int        @default(0) @map("bookmark_count")
+  voteCount     Int        @default(0) @map("vote_count")
+  contentType   String?    @map("content_type") @db.VarChar(64)
+  schemaVersion Int        @default(1) @map("schema_version")
+  attributes    Json
+  publishedAt   DateTime?  @map("published_at") @db.DateTime(3)
+  deletedAt     DateTime?  @map("deleted_at") @db.DateTime(3)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation              App               @relation("Content_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "contents_app_id_fkey")
+  authorIdRelation           User              @relation("Content_authorId", fields: [authorId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "contents_author_id_fkey")
+  contentMediaByContentId    ContentMedia[]    @relation("ContentMedia_contentId")
+  commentByContentId         Comment[]         @relation("Comment_contentId")
+  contentReactionByContentId ContentReaction[] @relation("ContentReaction_contentId")
+  contentBookmarkByContentId ContentBookmark[] @relation("ContentBookmark_contentId")
+  contentUnlockByContentId   ContentUnlock[]   @relation("ContentUnlock_contentId")
+
+  @@unique([appId, externalId])
+  @@index([appId, kind, status, deletedAt, publishedAt])
+  @@index([appId, authorId, deletedAt])
+  @@map("contents")
+}
+
+model ContentMedia {
+  id        String   @id @default(uuid()) @db.Char(36)
+  appId     String   @map("app_id") @db.Char(36)
+  contentId String   @map("content_id") @db.Char(36)
+  mediaId   String   @map("media_id") @db.Char(36)
+  role      String   @default("gallery") @db.VarChar(32)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation     App     @relation("ContentMedia_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_media_app_id_fkey")
+  contentIdRelation Content @relation("ContentMedia_contentId", fields: [contentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_media_content_id_fkey")
+  mediaIdRelation   Media   @relation("ContentMedia_mediaId", fields: [mediaId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_media_media_id_fkey")
+
+  @@unique([appId, contentId, mediaId, role])
+  @@index([appId, contentId, sortOrder])
+  @@map("content_media")
+}
+
+model Comment {
+  id             String    @id @default(uuid()) @db.Char(36)
+  appId          String    @map("app_id") @db.Char(36)
+  externalId     String?   @map("external_id") @db.VarChar(191)
+  contentId      String?   @map("content_id") @db.Char(36)
+  discoverItemId String?   @map("discover_item_id") @db.Char(36)
+  authorId       String    @map("author_id") @db.Char(36)
+  parentId       String?   @map("parent_id") @db.Char(36)
+  body           String    @db.Text
+  likeCount      Int       @default(0) @map("like_count")
+  attributes     Json
+  deletedAt      DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation          App           @relation("Comment_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "comments_app_id_fkey")
+  contentIdRelation      Content?      @relation("Comment_contentId", fields: [contentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "comments_content_id_fkey")
+  discoverItemIdRelation DiscoverItem? @relation("Comment_discoverItemId", fields: [discoverItemId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "comments_discover_item_id_fkey")
+  authorIdRelation       User          @relation("Comment_authorId", fields: [authorId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "comments_author_id_fkey")
+  parentIdRelation       Comment?      @relation("Comment_parentId", fields: [parentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "comments_parent_id_fkey")
+  commentByParentId      Comment[]     @relation("Comment_parentId")
+
+  @@unique([appId, externalId])
+  @@index([appId, contentId, deletedAt, createdAt])
+  @@index([appId, discoverItemId, deletedAt, createdAt])
+  @@map("comments")
+}
+
+model ContentReaction {
+  id         String   @id @default(uuid()) @db.Char(36)
+  appId      String   @map("app_id") @db.Char(36)
+  contentId  String   @map("content_id") @db.Char(36)
+  userId     String   @map("user_id") @db.Char(36)
+  type       String   @default("like") @db.VarChar(32)
+  attributes Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation     App     @relation("ContentReaction_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_reactions_app_id_fkey")
+  contentIdRelation Content @relation("ContentReaction_contentId", fields: [contentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_reactions_content_id_fkey")
+  userIdRelation    User    @relation("ContentReaction_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_reactions_user_id_fkey")
+
+  @@unique([appId, contentId, userId, type])
+  @@index([appId, userId, type])
+  @@map("content_reactions")
+}
+
+model ContentBookmark {
+  id        String   @id @default(uuid()) @db.Char(36)
+  appId     String   @map("app_id") @db.Char(36)
+  contentId String   @map("content_id") @db.Char(36)
+  userId    String   @map("user_id") @db.Char(36)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation     App     @relation("ContentBookmark_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_bookmarks_app_id_fkey")
+  contentIdRelation Content @relation("ContentBookmark_contentId", fields: [contentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_bookmarks_content_id_fkey")
+  userIdRelation    User    @relation("ContentBookmark_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_bookmarks_user_id_fkey")
+
+  @@unique([appId, contentId, userId])
+  @@index([appId, userId])
+  @@map("content_bookmarks")
+}
+
+model ContentUnlock {
+  id        String   @id @default(uuid()) @db.Char(36)
+  appId     String   @map("app_id") @db.Char(36)
+  contentId String   @map("content_id") @db.Char(36)
+  userId    String   @map("user_id") @db.Char(36)
+  amount    Decimal  @db.Decimal(18, 2)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation     App     @relation("ContentUnlock_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_unlocks_app_id_fkey")
+  contentIdRelation Content @relation("ContentUnlock_contentId", fields: [contentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_unlocks_content_id_fkey")
+  userIdRelation    User    @relation("ContentUnlock_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "content_unlocks_user_id_fkey")
+
+  @@unique([appId, contentId, userId])
+  @@index([appId, userId])
+  @@map("content_unlocks")
+}
+
+model UserRecord {
+  id            String    @id @default(uuid()) @db.Char(36)
+  appId         String    @map("app_id") @db.Char(36)
+  externalId    String?   @map("external_id") @db.VarChar(191)
+  userId        String    @map("user_id") @db.Char(36)
+  recordType    String    @map("record_type") @db.VarChar(64)
+  title         String?   @db.VarChar(255)
+  summary       String?   @db.Text
+  visibility    String    @default("private") @db.VarChar(32)
+  occurredAt    DateTime? @map("occurred_at") @db.DateTime(3)
+  schemaVersion Int       @default(1) @map("schema_version")
+  payload       Json
+  deletedAt     DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("UserRecord_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_records_app_id_fkey")
+  userIdRelation User @relation("UserRecord_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_records_user_id_fkey")
+
+  @@unique([appId, externalId])
+  @@index([appId, userId, recordType, deletedAt])
+  @@map("user_records")
+}
+
+model Budget {
+  id         String    @id @default(uuid()) @db.Char(36)
+  appId      String    @map("app_id") @db.Char(36)
+  userId     String    @map("user_id") @db.Char(36)
+  name       String    @default("Default") @db.VarChar(128)
+  amount     Decimal   @db.Decimal(18, 2)
+  currency   String    @db.VarChar(8)
+  startAt    DateTime? @map("start_at") @db.DateTime(3)
+  endAt      DateTime? @map("end_at") @db.DateTime(3)
+  attributes Json
+  deletedAt  DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation     App       @relation("Budget_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "budgets_app_id_fkey")
+  userIdRelation    User      @relation("Budget_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "budgets_user_id_fkey")
+  expenseByBudgetId Expense[] @relation("Expense_budgetId")
+
+  @@unique([appId, userId, name])
+  @@index([appId, userId, deletedAt])
+  @@map("budgets")
+}
+
+model Expense {
+  id                String    @id @default(uuid()) @db.Char(36)
+  appId             String    @map("app_id") @db.Char(36)
+  userId            String    @map("user_id") @db.Char(36)
+  budgetId          String?   @map("budget_id") @db.Char(36)
+  category          String    @db.VarChar(64)
+  amount            Decimal   @db.Decimal(18, 2)
+  currency          String    @db.VarChar(8)
+  convertedAmount   Decimal?  @map("converted_amount") @db.Decimal(18, 2)
+  convertedCurrency String?   @map("converted_currency") @db.VarChar(8)
+  exchangeRate      Decimal?  @map("exchange_rate") @db.Decimal(18, 6)
+  locationName      String?   @map("location_name") @db.VarChar(255)
+  note              String?   @db.Text
+  receiptMediaId    String?   @map("receipt_media_id") @db.Char(36)
+  occurredAt        DateTime  @map("occurred_at") @db.DateTime(3)
+  attributes        Json
+  deletedAt         DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation          App     @relation("Expense_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "expenses_app_id_fkey")
+  userIdRelation         User    @relation("Expense_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "expenses_user_id_fkey")
+  budgetIdRelation       Budget? @relation("Expense_budgetId", fields: [budgetId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "expenses_budget_id_fkey")
+  receiptMediaIdRelation Media?  @relation("Expense_receiptMediaId", fields: [receiptMediaId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "expenses_receipt_media_id_fkey")
+
+  @@index([appId, userId, category, occurredAt, deletedAt])
+  @@map("expenses")
+}
+
+model Room {
+  id             String    @id @default(uuid()) @db.Char(36)
+  appId          String    @map("app_id") @db.Char(36)
+  externalId     String?   @map("external_id") @db.VarChar(191)
+  hostId         String    @map("host_id") @db.Char(36)
+  activeHostKey  String?   @unique(map: "rooms_active_host_key_key") @map("active_host_key") @db.Char(36)
+  discoverItemId String?   @map("discover_item_id") @db.Char(36)
+  name           String    @db.VarChar(255)
+  topic          String?   @db.VarChar(128)
+  tags           Json?
+  description    String?   @db.Text
+  coverUrl       String?   @map("cover_url") @db.VarChar(1000)
+  audioMediaId   String?   @map("audio_media_id") @db.Char(36)
+  audioUrl       String?   @map("audio_url") @db.VarChar(1000)
+  isPaid         Boolean   @default(false) @map("is_paid")
+  price          Decimal   @default(0) @db.Decimal(18, 2)
+  currency       String    @default("COIN") @db.VarChar(8)
+  scheduledAt    DateTime? @map("scheduled_at") @db.DateTime(3)
+  sortOrder      Int?      @map("sort_order")
+  status         String    @default("active") @db.VarChar(32)
+  settings       Json
+  endedAt        DateTime? @map("ended_at") @db.DateTime(3)
+  deletedAt      DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation           App               @relation("Room_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "rooms_app_id_fkey")
+  hostIdRelation          User              @relation("Room_hostId", fields: [hostId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "rooms_host_id_fkey")
+  discoverItemIdRelation  DiscoverItem?     @relation("Room_discoverItemId", fields: [discoverItemId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "rooms_discover_item_id_fkey")
+  audioMediaIdRelation    Media?            @relation("Room_audioMediaId", fields: [audioMediaId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "rooms_audio_media_id_fkey")
+  roomMemberByRoomId      RoomMember[]      @relation("RoomMember_roomId")
+  roomInvitationByRoomId  RoomInvitation[]  @relation("RoomInvitation_roomId")
+  roomReservationByRoomId RoomReservation[] @relation("RoomReservation_roomId")
+  roomAccessPassByRoomId  RoomAccessPass[]  @relation("RoomAccessPass_roomId")
+  roomMessageByRoomId     RoomMessage[]     @relation("RoomMessage_roomId")
+  poolMatchByRoomId       PoolMatch[]       @relation("PoolMatch_roomId")
+
+  @@unique([appId, externalId])
+  @@index([appId, status, deletedAt])
+  @@index([appId, scheduledAt, status, deletedAt])
+  @@index([appId, discoverItemId, status, deletedAt])
+  @@index([appId, audioMediaId])
+  @@index([appId, sortOrder, status, deletedAt])
+  @@map("rooms")
+}
+
+model RoomMember {
+  id            String    @id @default(uuid()) @db.Char(36)
+  appId         String    @map("app_id") @db.Char(36)
+  roomId        String    @map("room_id") @db.Char(36)
+  userId        String    @map("user_id") @db.Char(36)
+  activeUserKey String?   @unique(map: "room_members_active_user_key_key") @map("active_user_key") @db.Char(36)
+  role          String    @default("listener") @db.VarChar(32)
+  muted         Boolean   @default(false)
+  handRaisedAt  DateTime? @map("hand_raised_at") @db.DateTime(3)
+  joinedAt      DateTime  @default(now()) @map("joined_at") @db.DateTime(3)
+  leftAt        DateTime? @map("left_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("RoomMember_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_members_app_id_fkey")
+  roomIdRelation Room @relation("RoomMember_roomId", fields: [roomId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_members_room_id_fkey")
+  userIdRelation User @relation("RoomMember_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_members_user_id_fkey")
+
+  @@unique([appId, roomId, userId])
+  @@index([appId, userId, leftAt])
+  @@index([appId, roomId, handRaisedAt, leftAt])
+  @@map("room_members")
+}
+
+model RoomInvitation {
+  id         String    @id @default(uuid()) @db.Char(36)
+  appId      String    @map("app_id") @db.Char(36)
+  roomId     String    @map("room_id") @db.Char(36)
+  inviterId  String    @map("inviter_id") @db.Char(36)
+  inviteeId  String    @map("invitee_id") @db.Char(36)
+  status     String    @default("pending") @db.VarChar(32)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  acceptedAt DateTime? @map("accepted_at") @db.DateTime(3)
+  expiresAt  DateTime? @map("expires_at") @db.DateTime(3)
+
+  appIdRelation     App  @relation("RoomInvitation_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_invitations_app_id_fkey")
+  roomIdRelation    Room @relation("RoomInvitation_roomId", fields: [roomId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_invitations_room_id_fkey")
+  inviterIdRelation User @relation("RoomInvitation_inviterId", fields: [inviterId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_invitations_inviter_id_fkey")
+  inviteeIdRelation User @relation("RoomInvitation_inviteeId", fields: [inviteeId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_invitations_invitee_id_fkey")
+
+  @@index([appId, roomId, inviteeId, status])
+  @@index([appId, inviteeId, status])
+  @@map("room_invitations")
+}
+
+model RoomReservation {
+  id          String    @id @default(uuid()) @db.Char(36)
+  appId       String    @map("app_id") @db.Char(36)
+  roomId      String    @map("room_id") @db.Char(36)
+  userId      String    @map("user_id") @db.Char(36)
+  status      String    @default("reserved") @db.VarChar(32)
+  reservedAt  DateTime  @default(now()) @map("reserved_at") @db.DateTime(3)
+  cancelledAt DateTime? @map("cancelled_at") @db.DateTime(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("RoomReservation_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_reservations_app_id_fkey")
+  roomIdRelation Room @relation("RoomReservation_roomId", fields: [roomId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_reservations_room_id_fkey")
+  userIdRelation User @relation("RoomReservation_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_reservations_user_id_fkey")
+
+  @@unique([appId, roomId, userId])
+  @@index([appId, userId, status, reservedAt])
+  @@index([appId, roomId, status])
+  @@map("room_reservations")
+}
+
+model RoomAccessPass {
+  id         String   @id @default(uuid()) @db.Char(36)
+  appId      String   @map("app_id") @db.Char(36)
+  roomId     String   @map("room_id") @db.Char(36)
+  userId     String   @map("user_id") @db.Char(36)
+  source     String   @db.VarChar(32)
+  amountPaid Decimal  @map("amount_paid") @db.Decimal(18, 2)
+  currency   String   @db.VarChar(8)
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("RoomAccessPass_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_access_passes_app_id_fkey")
+  roomIdRelation Room @relation("RoomAccessPass_roomId", fields: [roomId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_access_passes_room_id_fkey")
+  userIdRelation User @relation("RoomAccessPass_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_access_passes_user_id_fkey")
+
+  @@unique([appId, roomId, userId])
+  @@index([appId, userId, createdAt])
+  @@map("room_access_passes")
+}
+
+model RoomMessage {
+  id         String    @id @default(uuid()) @db.Char(36)
+  appId      String    @map("app_id") @db.Char(36)
+  externalId String?   @map("external_id") @db.VarChar(191)
+  roomId     String    @map("room_id") @db.Char(36)
+  senderId   String    @map("sender_id") @db.Char(36)
+  body       String    @db.Text
+  sentAt     DateTime  @default(now()) @map("sent_at") @db.DateTime(3)
+  attributes Json
+  deletedAt  DateTime? @map("deleted_at") @db.DateTime(3)
+
+  appIdRelation    App  @relation("RoomMessage_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_messages_app_id_fkey")
+  roomIdRelation   Room @relation("RoomMessage_roomId", fields: [roomId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_messages_room_id_fkey")
+  senderIdRelation User @relation("RoomMessage_senderId", fields: [senderId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "room_messages_sender_id_fkey")
+
+  @@unique([appId, externalId])
+  @@index([appId, roomId, sentAt, deletedAt])
+  @@map("room_messages")
+}
+
+model Conversation {
+  driftBottle    DriftBottle?
+  userStates     ConversationState[]
+  giftDeliveries DirectGiftDelivery[]
+  id             String               @id @default(uuid()) @db.Char(36)
+  appId          String               @map("app_id") @db.Char(36)
+  externalId     String?              @map("external_id") @db.VarChar(191)
+  type           String               @default("direct") @db.VarChar(32)
+  title          String?              @db.VarChar(255)
+  lastMessageAt  DateTime?            @map("last_message_at") @db.DateTime(3)
+  attributes     Json
+  deletedAt      DateTime?            @map("deleted_at") @db.DateTime(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation                      App                  @relation("Conversation_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "conversations_app_id_fkey")
+  conversationMemberByConversationId ConversationMember[] @relation("ConversationMember_conversationId")
+  directMessageByConversationId      DirectMessage[]      @relation("DirectMessage_conversationId")
+
+  @@unique([appId, externalId])
+  @@index([appId, lastMessageAt, deletedAt])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  id             String    @id @default(uuid()) @db.Char(36)
+  appId          String    @map("app_id") @db.Char(36)
+  conversationId String    @map("conversation_id") @db.Char(36)
+  userId         String    @map("user_id") @db.Char(36)
+  lastReadAt     DateTime? @map("last_read_at") @db.DateTime(3)
+  joinedAt       DateTime  @default(now()) @map("joined_at") @db.DateTime(3)
+
+  appIdRelation          App          @relation("ConversationMember_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "conversation_members_app_id_fkey")
+  conversationIdRelation Conversation @relation("ConversationMember_conversationId", fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "conversation_members_conversation_id_fkey")
+  userIdRelation         User         @relation("ConversationMember_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "conversation_members_user_id_fkey")
+
+  @@unique([appId, conversationId, userId])
+  @@index([appId, userId])
+  @@map("conversation_members")
+}
+
+model DirectMessage {
+  giftDelivery   DirectGiftDelivery?
+  id             String              @id @default(uuid()) @db.Char(36)
+  appId          String              @map("app_id") @db.Char(36)
+  externalId     String?             @map("external_id") @db.VarChar(191)
+  conversationId String              @map("conversation_id") @db.Char(36)
+  senderId       String              @map("sender_id") @db.Char(36)
+  body           String              @db.Text
+  sentAt         DateTime            @default(now()) @map("sent_at") @db.DateTime(3)
+  attributes     Json
+  deletedAt      DateTime?           @map("deleted_at") @db.DateTime(3)
+
+  appIdRelation          App          @relation("DirectMessage_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "direct_messages_app_id_fkey")
+  conversationIdRelation Conversation @relation("DirectMessage_conversationId", fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "direct_messages_conversation_id_fkey")
+  senderIdRelation       User         @relation("DirectMessage_senderId", fields: [senderId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "direct_messages_sender_id_fkey")
+
+  @@unique([appId, externalId])
+  @@index([appId, conversationId, sentAt, deletedAt])
+  @@map("direct_messages")
+}
+
+model Wallet {
+  id        String   @id @default(uuid()) @db.Char(36)
+  appId     String   @map("app_id") @db.Char(36)
+  userId    String   @map("user_id") @db.Char(36)
+  currency  String   @default("COIN") @db.VarChar(8)
+  balance   Decimal  @default(0) @db.Decimal(18, 2)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("Wallet_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "wallets_app_id_fkey")
+  userIdRelation User @relation("Wallet_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "wallets_user_id_fkey")
+
+  @@unique([appId, userId, currency])
+  @@map("wallets")
+}
+
+model WalletTransaction {
+  id            String   @id @default(uuid()) @db.Char(36)
+  appId         String   @map("app_id") @db.Char(36)
+  userId        String   @map("user_id") @db.Char(36)
+  type          String   @db.VarChar(32)
+  amount        Decimal  @db.Decimal(18, 2)
+  balanceAfter  Decimal  @map("balance_after") @db.Decimal(18, 2)
+  currency      String   @db.VarChar(8)
+  referenceType String?  @map("reference_type") @db.VarChar(64)
+  referenceId   String?  @map("reference_id") @db.VarChar(191)
+  note          String?  @db.VarChar(500)
+  metadata      Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("WalletTransaction_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "wallet_transactions_app_id_fkey")
+  userIdRelation User @relation("WalletTransaction_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "wallet_transactions_user_id_fkey")
+
+  @@index([appId, userId, createdAt])
+  @@index([appId, referenceType, referenceId])
+  @@map("wallet_transactions")
+}
+
+model DailyRewardClaim {
+  id           String   @id @default(uuid()) @db.Char(36)
+  appId        String   @map("app_id") @db.Char(36)
+  userId       String   @map("user_id") @db.Char(36)
+  rewardDate   DateTime @map("reward_date") @db.Date
+  rewardAmount Decimal  @map("reward_amount") @db.Decimal(18, 2)
+  currency     String   @db.VarChar(8)
+  streak       Int
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("DailyRewardClaim_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "daily_reward_claims_app_id_fkey")
+  userIdRelation User @relation("DailyRewardClaim_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "daily_reward_claims_user_id_fkey")
+
+  @@unique([appId, userId, rewardDate])
+  @@index([appId, userId, createdAt])
+  @@map("daily_reward_claims")
+}
+
+model UserReferral {
+  id         String    @id @default(uuid()) @db.Char(36)
+  appId      String    @map("app_id") @db.Char(36)
+  inviterId  String    @map("inviter_id") @db.Char(36)
+  inviteeId  String    @map("invitee_id") @db.Char(36)
+  inviteCode String    @map("invite_code") @db.VarChar(32)
+  status     String    @default("rewarded") @db.VarChar(32)
+  reward     Decimal   @db.Decimal(18, 2)
+  currency   String    @db.VarChar(8)
+  rewardedAt DateTime? @map("rewarded_at") @db.DateTime(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation     App  @relation("UserReferral_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_referrals_app_id_fkey")
+  inviterIdRelation User @relation("UserReferral_inviterId", fields: [inviterId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_referrals_inviter_id_fkey")
+  inviteeIdRelation User @relation("UserReferral_inviteeId", fields: [inviteeId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_referrals_invitee_id_fkey")
+
+  @@unique([appId, inviteeId])
+  @@index([appId, inviterId, status, createdAt])
+  @@index([appId, inviteCode])
+  @@map("user_referrals")
+}
+
+model StoreProduct {
+  id            String    @id @default(uuid()) @db.Char(36)
+  appId         String    @map("app_id") @db.Char(36)
+  productId     String    @map("product_id") @db.VarChar(191)
+  name          String    @db.VarChar(128)
+  price         Decimal   @db.Decimal(18, 2)
+  priceCurrency String    @map("price_currency") @db.VarChar(8)
+  grantAmount   Decimal   @map("grant_amount") @db.Decimal(18, 2)
+  grantCurrency String    @map("grant_currency") @db.VarChar(8)
+  sortOrder     Int       @default(0) @map("sort_order")
+  active        Boolean   @default(true)
+  attributes    Json
+  deletedAt     DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation App @relation("StoreProduct_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "store_products_app_id_fkey")
+
+  @@unique([appId, productId])
+  @@index([appId, active, sortOrder])
+  @@map("store_products")
+}
+
+model PurchaseTransaction {
+  id            String   @id @default(uuid()) @db.Char(36)
+  appId         String   @map("app_id") @db.Char(36)
+  userId        String   @map("user_id") @db.Char(36)
+  transactionId String   @map("transaction_id") @db.VarChar(191)
+  productId     String   @map("product_id") @db.VarChar(191)
+  status        String   @default("completed") @db.VarChar(32)
+  receipt       String?  @db.LongText
+  amountGranted Decimal  @map("amount_granted") @db.Decimal(18, 2)
+  metadata      Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation  App  @relation("PurchaseTransaction_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "purchase_transactions_app_id_fkey")
+  userIdRelation User @relation("PurchaseTransaction_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "purchase_transactions_user_id_fkey")
+
+  @@unique([appId, transactionId])
+  @@index([appId, userId, createdAt])
+  @@map("purchase_transactions")
+}
+
+model CatalogProduct {
+  id              String    @id @default(uuid()) @db.Char(36)
+  appId           String    @map("app_id") @db.Char(36)
+  code            String    @db.VarChar(128)
+  type            String    @db.VarChar(64)
+  name            String    @db.VarChar(128)
+  imageUrl        String    @map("image_url") @db.VarChar(1000)
+  price           Decimal   @db.Decimal(18, 2)
+  currency        String    @default("COIN") @db.VarChar(8)
+  durationSeconds Int?      @map("duration_seconds")
+  active          Boolean   @default(true)
+  sortOrder       Int       @default(0) @map("sort_order")
+  attributes      Json
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation            App             @relation("CatalogProduct_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "catalog_products_app_id_fkey")
+  inventoryItemByProductId InventoryItem[] @relation("InventoryItem_productId")
+
+  @@unique([appId, code])
+  @@index([appId, type, active, deletedAt, sortOrder])
+  @@map("catalog_products")
+}
+
+model ShopOrder {
+  directGiftDelivery DirectGiftDelivery?
+  id                 String              @id @default(uuid()) @db.Char(36)
+  appId              String              @map("app_id") @db.Char(36)
+  userId             String              @map("user_id") @db.Char(36)
+  productId          String              @map("product_id") @db.Char(36)
+  requestId          String              @map("request_id") @db.VarChar(64)
+  productName        String              @map("product_name") @db.VarChar(128)
+  productType        String              @map("product_type") @db.VarChar(64)
+  imageUrl           String              @map("image_url") @db.VarChar(1000)
+  amount             Decimal             @db.Decimal(18, 2)
+  currency           String              @db.VarChar(8)
+  durationSeconds    Int?                @map("duration_seconds")
+  createdAt          DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+
+  appIdRelation          App             @relation("ShopOrder_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "shop_orders_app_id_fkey")
+  userIdRelation         User            @relation("ShopOrder_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "shop_orders_user_id_fkey")
+  inventoryItemByOrderId InventoryItem[] @relation("InventoryItem_orderId")
+
+  @@unique([appId, userId, requestId])
+  @@index([appId, userId, createdAt])
+  @@map("shop_orders")
+}
+
+model InventoryItem {
+  attributes Json?     @default("{}")
+  id         String    @id @default(uuid()) @db.Char(36)
+  appId      String    @map("app_id") @db.Char(36)
+  userId     String    @map("user_id") @db.Char(36)
+  productId  String    @map("product_id") @db.Char(36)
+  orderId    String?   @map("order_id") @db.Char(36)
+  type       String    @db.VarChar(64)
+  name       String    @db.VarChar(128)
+  imageUrl   String    @map("image_url") @db.VarChar(1000)
+  acquiredAt DateTime  @map("acquired_at") @db.DateTime(3)
+  expiresAt  DateTime? @map("expires_at") @db.DateTime(3)
+
+  appIdRelation                  App             @relation("InventoryItem_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "inventory_items_app_id_fkey")
+  userIdRelation                 User            @relation("InventoryItem_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "inventory_items_user_id_fkey")
+  productIdRelation              CatalogProduct  @relation("InventoryItem_productId", fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "inventory_items_product_id_fkey")
+  orderIdRelation                ShopOrder?      @relation("InventoryItem_orderId", fields: [orderId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "inventory_items_order_id_fkey")
+  userEquipmentByInventoryItemId UserEquipment[] @relation("UserEquipment_inventoryItemId")
+
+  @@unique([appId, userId, productId])
+  @@index([appId, userId, type, expiresAt])
+  @@map("inventory_items")
+}
+
+model UserEquipment {
+  id              String   @id @default(uuid()) @db.Char(36)
+  appId           String   @map("app_id") @db.Char(36)
+  userId          String   @map("user_id") @db.Char(36)
+  slot            String   @db.VarChar(64)
+  inventoryItemId String   @map("inventory_item_id") @db.Char(36)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation           App           @relation("UserEquipment_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_equipment_app_id_fkey")
+  userIdRelation          User          @relation("UserEquipment_userId", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_equipment_user_id_fkey")
+  inventoryItemIdRelation InventoryItem @relation("UserEquipment_inventoryItemId", fields: [inventoryItemId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "user_equipment_inventory_item_id_fkey")
+
+  @@unique([appId, userId, slot])
+  @@map("user_equipment")
+}
+
+model Leaderboard {
+  id        String   @id @default(uuid()) @db.Char(36)
+  appId     String   @map("app_id") @db.Char(36)
+  key       String   @map("leaderboard_key") @db.VarChar(64)
+  name      String   @db.VarChar(128)
+  source    String   @db.VarChar(16)
+  currency  String?  @db.VarChar(8)
+  sortOrder Int      @default(0) @map("sort_order")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  appIdRelation App @relation("Leaderboard_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "leaderboards_app_id_fkey")
+
+  @@unique([appId, key])
+  @@index([appId, active, sortOrder])
+  @@map("leaderboards")
+}
+
+model PoolMatch {
+  id           String    @id @default(uuid()) @db.Char(36)
+  appId        String    @map("app_id") @db.Char(36)
+  requestId    String    @map("request_id") @db.Char(36)
+  roomId       String    @map("room_id") @db.Char(36)
+  reporterId   String    @map("reporter_id") @db.Char(36)
+  hostId       String    @map("host_id") @db.Char(36)
+  challengerId String    @map("challenger_id") @db.Char(36)
+  mode         String    @db.VarChar(16)
+  winnerId     String?   @map("winner_id") @db.Char(36)
+  points       Int       @default(0)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  settledAt    DateTime? @map("settled_at") @db.DateTime(3)
+
+  appIdRelation        App   @relation("PoolMatch_appId", fields: [appId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "pool_matches_app_id_fkey")
+  roomIdRelation       Room  @relation("PoolMatch_roomId", fields: [roomId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "pool_matches_room_id_fkey")
+  reporterIdRelation   User  @relation("PoolMatch_reporterId", fields: [reporterId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "pool_matches_reporter_id_fkey")
+  hostIdRelation       User  @relation("PoolMatch_hostId", fields: [hostId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "pool_matches_host_id_fkey")
+  challengerIdRelation User  @relation("PoolMatch_challengerId", fields: [challengerId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "pool_matches_challenger_id_fkey")
+  winnerIdRelation     User? @relation("PoolMatch_winnerId", fields: [winnerId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "pool_matches_winner_id_fkey")
+
+  @@unique([appId, requestId])
+  @@index([appId, roomId, createdAt])
+  @@map("pool_matches")
+}
+
+model UserInteraction {
+  id        String   @id @default(uuid()) @db.Char(36)
+  appId     String   @map("app_id") @db.Char(36)
+  ownerId   String   @map("owner_id") @db.Char(36)
+  targetId  String   @map("target_id") @db.Char(36)
+  kind      String   @db.VarChar(32)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  owner     User     @relation("InteractionOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  target    User     @relation("InteractionTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([appId, ownerId, targetId, kind])
+  @@index([appId, targetId, kind, createdAt])
+  @@index([appId, ownerId, kind, createdAt])
+  @@map("user_interactions")
+}
+
+model ConnectionRequest {
+  id          String   @id @default(uuid()) @db.Char(36)
+  appId       String   @map("app_id") @db.Char(36)
+  senderId    String   @map("sender_id") @db.Char(36)
+  recipientId String   @map("recipient_id") @db.Char(36)
+  status      String   @default("pending") @db.VarChar(32)
+  pendingKey  String?  @map("pending_key") @db.VarChar(80)
+  message     String?  @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  app         App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  sender      User     @relation("RequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient   User     @relation("RequestRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([appId, pendingKey])
+  @@index([appId, recipientId, status, createdAt])
+  @@index([appId, senderId, status, createdAt])
+  @@map("connection_requests")
+}
+
+model ConversationState {
+  id               String       @id @default(uuid()) @db.Char(36)
+  appId            String       @map("app_id") @db.Char(36)
+  conversationId   String       @map("conversation_id") @db.Char(36)
+  userId           String       @map("user_id") @db.Char(36)
+  hiddenAt         DateTime?    @map("hidden_at") @db.DateTime(3)
+  clearedAt        DateTime?    @map("cleared_at") @db.DateTime(3)
+  clearedMessageId String?      @map("cleared_message_id") @db.Char(36)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
+  app              App          @relation(fields: [appId], references: [id], onDelete: Cascade)
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([appId, conversationId, userId])
+  @@index([appId, userId, hiddenAt])
+  @@map("conversation_states")
+}
+
+model DirectGiftDelivery {
+  id             String         @id @default(uuid()) @db.Char(36)
+  appId          String         @map("app_id") @db.Char(36)
+  orderId        String         @unique @map("order_id") @db.Char(36)
+  conversationId String         @map("conversation_id") @db.Char(36)
+  recipientId    String         @map("recipient_id") @db.Char(36)
+  messageId      String?        @unique @map("message_id") @db.Char(36)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+  app            App            @relation(fields: [appId], references: [id], onDelete: Cascade)
+  order          ShopOrder      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  recipient      User           @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  message        DirectMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([appId, recipientId, createdAt])
+  @@index([appId, conversationId, createdAt])
+  @@map("direct_gift_deliveries")
+}
+
+model DriftBottle {
+  conversationId String?            @unique @map("conversation_id") @db.Char(36)
+  conversation   Conversation?      @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  id             String             @id @default(uuid()) @db.Char(36)
+  appId          String             @map("app_id") @db.Char(36)
+  userId         String             @map("user_id") @db.Char(36)
+  requestId      String             @map("request_id") @db.VarChar(64)
+  body           String             @db.Text
+  pickerId       String?            @map("picker_id") @db.Char(36)
+  pickedAt       DateTime?          @map("picked_at") @db.DateTime(3)
+  ownerReadAt    DateTime?          @map("owner_read_at") @db.DateTime(3)
+  pickerReadAt   DateTime?          @map("picker_read_at") @db.DateTime(3)
+  status         String             @default("floating") @db.VarChar(32)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.DateTime(3)
+  app            App                @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replies        DriftBottleReply[]
+  catches        DriftBottleCatch[]
+
+  @@unique([appId, userId, requestId])
+  @@index([appId, status, pickerId, createdAt])
+  @@index([appId, pickerId])
+  @@map("drift_bottles")
+}
+
+model DriftBottleReply {
+  id        String      @id @default(uuid()) @db.Char(36)
+  appId     String      @map("app_id") @db.Char(36)
+  userId    String      @map("user_id") @db.Char(36)
+  bottleId  String      @map("bottle_id") @db.Char(36)
+  requestId String      @map("request_id") @db.VarChar(64)
+  type      String      @db.VarChar(16)
+  body      String      @db.Text
+  mediaId   String?     @map("media_id") @db.Char(36)
+  mediaUrl  String?     @map("media_url") @db.VarChar(1000)
+  duration  Float?
+  language  String?     @db.VarChar(32)
+  createdAt DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+  app       App         @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bottle    DriftBottle @relation(fields: [bottleId], references: [id], onDelete: Cascade)
+
+  @@unique([appId, userId, requestId])
+  @@index([appId, bottleId, createdAt])
+  @@map("drift_bottle_replies")
+}
+
+model DriftBottleUsage {
+  id     String @id @default(uuid()) @db.Char(36)
+  appId  String @map("app_id") @db.Char(36)
+  userId String @map("user_id") @db.Char(36)
+  day    String @db.VarChar(10)
+  thrown Int    @default(0)
+  picked Int    @default(0)
+  app    App    @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([appId, userId, day])
+  @@map("drift_bottle_usage")
+}
+
+model DriftBottleCatch {
+  id        String      @id @default(uuid()) @db.Char(36)
+  appId     String      @map("app_id") @db.Char(36)
+  userId    String      @map("user_id") @db.Char(36)
+  bottleId  String      @map("bottle_id") @db.Char(36)
+  requestId String      @map("request_id") @db.VarChar(64)
+  createdAt DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+  app       App         @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bottle    DriftBottle @relation(fields: [bottleId], references: [id], onDelete: Cascade)
+
+  @@unique([appId, userId, requestId])
+  @@map("drift_bottle_catches")
+}
+
+model VideoPresence {
+  userId    String   @id @map("user_id") @db.Char(36)
+  sessionId String   @map("session_id") @db.Char(36)
+  seenAt    DateTime @map("seen_at") @db.DateTime(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("video_presence")
+}
+
+model VideoCall {
+  id            String    @id @default(uuid()) @db.Char(36)
+  appId         String    @map("app_id") @db.Char(36)
+  requestId     String    @map("request_id") @db.Char(36)
+  callerId      String    @map("caller_id") @db.Char(36)
+  calleeId      String    @map("callee_id") @db.Char(36)
+  callerSession String    @map("caller_session") @db.Char(36)
+  calleeSession String    @map("callee_session") @db.Char(36)
+  status        String    @db.VarChar(20)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  acceptedAt    DateTime? @map("accepted_at") @db.DateTime(3)
+  endedAt       DateTime? @map("ended_at") @db.DateTime(3)
+  callerSeenAt  DateTime  @map("caller_seen_at") @db.DateTime(3)
+  calleeSeenAt  DateTime  @map("callee_seen_at") @db.DateTime(3)
+  caller        User      @relation("VideoCaller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee        User      @relation("VideoCallee", fields: [calleeId], references: [id], onDelete: Cascade)
+
+  @@unique([callerId, requestId])
+  @@index([callerId, endedAt])
+  @@index([calleeId, endedAt])
+  @@map("video_calls")
+}
+
+model UserPlace {
+  listId    String?      @map("list_id") @db.Char(36)
+  list      PlaceList?   @relation(fields: [listId], references: [id], onDelete: SetNull)
+  appId     String       @map("app_id") @db.Char(36)
+  userId    String       @map("user_id") @db.Char(36)
+  placeId   String       @map("place_id") @db.Char(36)
+  saved     Boolean      @default(false)
+  visited   Boolean      @default(false)
+  rating    String?      @db.VarChar(16)
+  isPublic  Boolean      @default(false) @map("is_public")
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
+  app       App          @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place     DiscoverItem @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@id([appId, userId, placeId])
+  @@index([appId, placeId, isPublic, updatedAt])
+  @@index([appId, userId, updatedAt])
+  @@map("user_places")
+}
+
+model PlaceNote {
+  listId      String?      @map("list_id") @db.Char(36)
+  list        PlaceList?   @relation(fields: [listId], references: [id], onDelete: SetNull)
+  contentId   String       @id @map("content_id") @db.Char(36)
+  appId       String       @map("app_id") @db.Char(36)
+  placeId     String       @map("place_id") @db.Char(36)
+  visitStatus String       @map("visit_status") @db.VarChar(16)
+  rating      String?      @db.VarChar(16)
+  app         App          @relation(fields: [appId], references: [id], onDelete: Cascade)
+  place       DiscoverItem @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  content     Content      @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@index([appId, placeId, visitStatus])
+  @@map("place_notes")
+}
+
+model PlaceList {
+  id          String            @id @default(uuid()) @db.Char(36)
+  appId       String            @map("app_id") @db.Char(36)
+  ownerId     String            @map("owner_id") @db.Char(36)
+  title       String            @db.VarChar(100)
+  description String            @default("") @db.VarChar(500)
+  visibility  String            @default("private") @db.VarChar(16)
+  status      String            @default("published") @db.VarChar(16)
+  coverId     String?           @map("cover_id") @db.Char(36)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.DateTime(3)
+  app         App               @relation(fields: [appId], references: [id], onDelete: Cascade)
+  owner       User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  cover       Media?            @relation(fields: [coverId], references: [id], onDelete: SetNull)
+  items       PlaceListItem[]
+  members     PlaceListMember[]
+  notes       PlaceNote[]
+  saves       UserPlace[]
+
+  @@index([appId, ownerId, updatedAt])
+  @@index([appId, status, visibility, updatedAt])
+  @@map("place_lists")
+}
+
+model PlaceListItem {
+  listId   String       @map("list_id") @db.Char(36)
+  placeId  String       @map("place_id") @db.Char(36)
+  position Int
+  list     PlaceList    @relation(fields: [listId], references: [id], onDelete: Cascade)
+  place    DiscoverItem @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@id([listId, placeId])
+  @@map("place_list_items")
+}
+
+model PlaceListMember {
+  listId   String    @map("list_id") @db.Char(36)
+  userId   String    @map("user_id") @db.Char(36)
+  accepted Boolean   @default(false)
+  list     PlaceList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([listId, userId])
+  @@map("place_list_members")
+}
+
+model BusinessFee {
+  appId        String   @map("app_id") @db.Char(36)
+  businessType String   @map("business_type") @db.VarChar(64)
+  name         String   @db.VarChar(64)
+  description  String   @db.VarChar(255)
+  enabled      Boolean  @default(false)
+  price        Int
+  freeLimit    Int      @default(0) @map("free_limit")
+  period       String   @db.VarChar(16)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  app          App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  @@id([appId, businessType])
+  @@map("business_fees")
+}
+
+model BusinessUsage {
+  id            String   @id @default(uuid()) @db.Char(36)
+  appId         String   @map("app_id") @db.Char(36)
+  userId        String   @map("user_id") @db.Char(36)
+  businessType  String   @map("business_type") @db.VarChar(64)
+  requestId     String   @map("request_id") @db.VarChar(128)
+  successKey    String?  @unique @map("success_key") @db.Char(64)
+  digest        String   @db.Char(64)
+  resultId      String?  @map("result_id") @db.Char(36)
+  transactionId String?  @map("transaction_id") @db.Char(36)
+  outcome       String   @db.VarChar(32)
+  price         Int
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  app           App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([appId, userId, businessType, outcome, createdAt])
+  @@index([appId, createdAt])
+  @@map("business_usages")
+}
+
+model ChatGroup {
+  id        String             @id @default(uuid()) @db.Char(36)
+  appId     String             @map("app_id") @db.Char(36)
+  name      String             @db.VarChar(60)
+  color     String             @db.Char(7)
+  avatarId  String?            @map("avatar_id") @db.Char(36)
+  status    String             @default("active") @db.VarChar(16)
+  lastSeq   Int                @default(0) @map("last_seq")
+  createdAt DateTime           @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.DateTime(3)
+  app       App                @relation(fields: [appId], references: [id], onDelete: Cascade)
+  avatar    Media?             @relation(fields: [avatarId], references: [id], onDelete: SetNull)
+  members   ChatGroupMember[]
+  messages  ChatGroupMessage[]
+
+  @@index([appId, status, updatedAt])
+  @@map("chat_groups")
+}
+
+model ChatGroupMember {
+  id        Int       @id @default(autoincrement())
+  groupId   String    @map("group_id") @db.Char(36)
+  userId    String    @map("user_id") @db.Char(36)
+  joinedSeq Int       @map("joined_seq")
+  readSeq   Int       @map("read_seq")
+  joinedAt  DateTime  @default(now()) @map("joined_at") @db.DateTime(3)
+  group     ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId, groupId])
+  @@map("chat_group_members")
+}
+
+model ChatGroupMessage {
+  id         String    @id @default(uuid()) @db.Char(36)
+  groupId    String    @map("group_id") @db.Char(36)
+  senderId   String    @map("sender_id") @db.Char(36)
+  seq        Int
+  externalId String    @map("external_id") @db.VarChar(128)
+  digest     String    @db.Char(64)
+  kind       String    @db.VarChar(16)
+  text       String?   @db.Text
+  mediaId    String?   @map("media_id") @db.Char(36)
+  targetId   String?   @map("target_id") @db.Char(36)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  group      ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sender     User      @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  media      Media?    @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
+  @@unique([groupId, seq])
+  @@unique([groupId, senderId, externalId])
+  @@map("chat_group_messages")
+}
+
+model PushConfig {
+  appId      String   @id @map("app_id") @db.Char(36)
+  enabled    Boolean  @default(false)
+  transport  String   @db.VarChar(12)
+  bundleId   String   @map("bundle_id") @db.VarChar(191)
+  teamId     String   @map("team_id") @db.VarChar(10)
+  keyId      String   @map("key_id") @db.VarChar(10)
+  secret     String?  @db.Text
+  sandbox    Boolean  @default(true)
+  production Boolean  @default(false)
+  events     Json
+  revision   String   @default(uuid()) @db.Char(36)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  app        App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  @@map("push_configs")
+}
+
+model PushDevice {
+  id           String   @id @default(uuid()) @db.Char(36)
+  appId        String   @map("app_id") @db.Char(36)
+  userId       String   @map("user_id") @db.Char(36)
+  sessionId    String   @map("session_id") @db.Char(36)
+  installation String   @db.Char(64)
+  tokenHash    String   @map("token_hash") @db.Char(64)
+  token        String   @db.Text
+  environment  String   @db.VarChar(16)
+  transport    String   @db.VarChar(12)
+  bundleId     String   @map("bundle_id") @db.VarChar(191)
+  permission   String   @db.VarChar(24)
+  enabled      Boolean  @default(true)
+  binding      String   @default(uuid()) @db.Char(36)
+  registeredAt DateTime @default(now()) @map("registered_at") @db.DateTime(3)
+  app          App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([appId, environment, installation])
+  @@unique([appId, environment, tokenHash])
+  @@index([appId, userId, enabled])
+  @@map("push_devices")
+}
+
+model PushPreference {
+  appId   String  @map("app_id") @db.Char(36)
+  userId  String  @map("user_id") @db.Char(36)
+  enabled Boolean @default(true)
+  preview Boolean @default(false)
+  events  Json
+  muted   Json
+  app     App     @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([appId, userId])
+  @@map("push_preferences")
+}
+
+model PushJob {
+  id          String   @id @default(uuid()) @db.Char(36)
+  appId       String   @map("app_id") @db.Char(36)
+  userId      String?  @map("user_id") @db.Char(36)
+  deviceId    String?  @map("device_id") @db.Char(36)
+  binding     String?  @db.Char(36)
+  revision    String   @db.Char(36)
+  transport   String   @db.VarChar(12)
+  environment String?  @db.VarChar(16)
+  eventType   String   @map("event_type") @db.VarChar(48)
+  event       Json
+  dedupe      String   @unique @db.Char(64)
+  status      String   @default("pending") @db.VarChar(16)
+  attempts    Int      @default(0)
+  dueAt       DateTime @map("due_at") @db.DateTime(3)
+  lease       String?  @db.Char(36)
+  reason      String?  @db.VarChar(100)
+  apnsId      String?  @map("apns_id") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  app         App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([transport, status, dueAt])
+  @@index([appId, createdAt])
+  @@map("push_jobs")
+}
+
+model PaymentAttempt {
+  appId         String   @db.Char(36)
+  transactionId String
+  userId        String   @db.Char(36)
+  productId     String
+  status        String   @default("pending")
+  updatedAt     DateTime @updatedAt
+
+  @@id([appId, transactionId])
+}
+
+model MigrationRecord {
+  appId    String @db.Char(36)
+  kind     String @db.VarChar(60)
+  oldId    String @db.VarChar(128)
+  newId    String
+  checksum String
+
+  @@id([appId, kind, oldId])
+}

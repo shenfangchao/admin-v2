@@ -1,0 +1,40 @@
+<% const sub=grid.name, reset=grid.params(1)
+reset.delete(sub?'subQ':'q')
+reset.delete('facet')
+reset.delete(sub?'subStatus':'status') %>
+<form method="get" class="search" <%= grid.open?'data-reopen':'' %>>
+  <% if(grid.resource){ %>
+    <input type="hidden" name="resource" value="<%= grid.resource %>">
+    <input type="hidden" name="parentId" value="<%= grid.parentId %>">
+  <% } %>
+  <% if(sub){ %>
+    <% for(const [name,value] of grid.parent.params()){ %>
+      <input type="hidden" name="<%= name %>" value="<%= value %>">
+    <% } %>
+    <input type="hidden" name="table" value="<%= sub %>">
+  <% } %>
+  <input type="hidden" name="<%= sub?'subSize':'pageSize' %>" value="<%= grid.size %>">
+  <label>关键词<input type="search" name="<%= sub?'subQ':'q' %>" maxlength="190" value="<%= grid.q %>" placeholder="<%= grid.placeholder %>"></label>
+  <% if(Object.keys(grid.options).length){ %>
+    <label><%= grid.label %><select name="<%= sub?'subStatus':'status' %>"><option value="">全部</option>
+      <% for(const [value,text] of Object.entries(grid.options)){ %>
+        <option value="<%= value %>" <%= grid.status===value?'selected':'' %>><%= text %></option>
+      <% } %>
+    </select></label>
+  <% } %>
+  <% if(locals.key==='places'&&grid.resource==='profiles'){ %><label>城市<input type="search" name="facet" value="<%= grid.facet %>" placeholder="所在城市"></label><% } %>
+  <% if(locals.key==='places'&&ctx.manager&&['lists','notes'].includes(grid.resource)){ const lists=grid.resource==='lists' %>
+  <label><%= lists?'可见范围':'到访状态' %><select name="facet"><option value="">全部</option>
+  <% for(const [value,label] of Object.entries(lists?{public:'公开',private:'私密'}:{Visited:'已到访','Want to try':'想去'})){ %>
+    <option value="<%= value %>" <%= grid.facet===value?'selected':'' %>><%= label %></option>
+  <% } %></select></label><% } %>
+  <% if(locals.key==='fees'&&grid.resource==='records'){ %>
+  <label>收费项目<select name="facet"><option value="">全部</option>
+    <% for(const [value,label] of Object.entries(panel.labels)){ %>
+      <option value="<%= value %>" <%= grid.facet===value?'selected':'' %>><%= label %></option>
+    <% } %>
+  </select></label>
+  <% } %>
+  <button type="submit" class="primary">搜索</button>
+  <a class="reset" href="?<%= reset %>">重置</a>
+</form>

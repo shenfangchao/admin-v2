@@ -1,0 +1,186 @@
+<% const editable=ctx.role!=='viewer', manager=ctx.manager, list=rows
+const date=value=>value.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %>
+<%- include('shell',{title:sections[key]}) %>
+<% if(saved){ %><p class="success" role="status">已保存，变更已生效。</p><% } %>
+<section class="panel section">
+<% if(key==='places'){ %><%- include('tabs',{tabs:{'':'地点管理',...placePages}}) %><% } %>
+<% if(key!=='policy'){ %><%- include('search') %><% } %>
+<div class="tools">
+  <% if(manager){ %>
+    <%- include('create-record') %>
+    <% if(['wallet','shop'].includes(key)){for(const [resource,label] of Object.entries(related[key])){
+      
+    %><a href="?resource=<%= resource %>"><%= label %>管理</a><% }} %>
+  <% } %>
+  <a class="rule-link" href="/admin/modules/<%= key %>">功能规则</a>
+<% if(key==='profile'){ %>
+    <details><summary>注册与引导</summary>
+      <form method="post">
+        <%- include('fields') %>
+        <input type="hidden" name="configVersion" value="<%= settings.revision %>">
+        <fieldset class="options" <%= manager?'':'disabled' %>>
+          <legend>注册方式</legend>
+          <label><input name="registration" type="checkbox" <%= settings.registration?'checked':'' %>>开放注册</label>
+          <label><input name="email" type="checkbox" <%= settings.email?'checked':'' %>>邮箱密码登录</label>
+          <% for(const [id,name] of Object.entries(stepNames)){ %>
+            <label><input name="<%= id %>" type="checkbox" <%= settings.steps.includes(id)?'checked':'' %>>必填 · <%= name %></label>
+          <% } %>
+        </fieldset>
+        <p>手机和 Apple 登录方式在功能配置中开启。关闭邮箱前请确认已有用户有可用的登录方式。</p>
+        <label>兴趣标签，用逗号分隔<textarea name="tags" rows="3" <%= manager?'':'readonly' %>><%= settings.tags.join('，') %></textarea></label>
+        <label>最少选择数<input name="minInterests" type="number" min="0" max="100" value="<%= settings.minInterests %>" <%= manager?'':'readonly' %> required></label>
+        <% if(manager){ %><button class="primary" name="action" value="signup">保存注册配置</button><% } %>
+      </form>
+    </details>
+    <% if(manager){ %>
+    <details class="add"><summary>创建用户</summary>
+      <form method="post" enctype="multipart/form-data">
+        <%- include('fields') %>
+        <div class="pair">
+          <label>登录方式<select name="provider"><option value="email">邮箱</option><option value="phone">手机（含国家区号）</option></select></label>
+          <label>邮箱或手机<input name="subject" required></label>
+          <label>昵称<input name="displayName" required maxlength="80"></label>
+          <label>初始密码<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+        </div>
+        <label>简介<textarea name="bio" maxlength="500"></textarea></label>
+        <%- include('profile-fields',{user:null}) %>
+        <% if(ctx.enabled.includes('wallet')){ %><label>初始金币余额<input type="number" name="balance" min="0" step="0.01" value="0"></label><% } %>
+        <button name="action" value="create" class="primary">创建用户</button>
+      </form>
+    </details>
+    <% } %>
+    <details><summary>登录记录</summary>
+      <% if(manager){ %><a href="?resource=logins">管理并永久删除登录记录</a><% } %>
+      
+<%- include('search',{grid:grid.children.logins}) %>
+<table><thead><tr><th>昵称</th><th>登录方式</th><th>登录时间</th></tr></thead>
+      <tbody><% for(const log of logins){ %><tr><td><%= log.user.displayName %></td><td><%= log.provider %></td><td><%= date(log.createdAt) %></td></tr><% } %></tbody></table>
+<%- include('pager',{grid:grid.children.logins}) %>
+
+    </details>
+  </div>
+  <div class="table-wrap"><table class="users" aria-label="用户列表" data-grid>
+    <thead><tr><th>昵称</th><th>账号</th><% if(manager){ %><th>关系</th><% if(ctx.enabled.includes('wallet')){ %><th>金币余额</th><% }} %><th>用户 ID</th><th>引导进度</th><th>状态</th><th>注册时间</th><% if(editable){ %><th>操作</th><% } %></tr></thead>
+    <tbody><% for(const row of list){ const balance=row.walletByUserId[0]?.balance?.toString()||'0' %>
+      <tr>
+        <td>
+          <% if(row.avatarId&&editable&&ctx.visible.includes('media')){ %><a target="_blank" rel="noopener" href="/admin/files/<%= ctx.app.id %>/<%= row.avatarId %>"><img class="avatar" alt="头像" src="/admin/files/<%= ctx.app.id %>/<%= row.avatarId %>"></a><% } %>
+          <strong><%= row.displayName %></strong></td>
+        <td><%= row.identities.map(i=>i.provider+' · '+i.subject).join('，')||'—' %></td>
+        <% if(manager){ %><td class="relations"><% const path=ctx.visible.includes("social")?"/admin/manage/social":"" %>
+          <a href="<%= path %>?resource=following&amp;parentId=<%= row.id %>">关注 <%= row._count.userFollowByFollowerId %></a>
+          <a href="<%= path %>?resource=followers&amp;parentId=<%= row.id %>">粉丝 <%= row._count.userFollowByFollowingId %></a>
+          <% if(path){ %><a href="<%= path %>?resource=friends&amp;parentId=<%= row.id %>">好友 <%= friendCounts.get(row.id)||0 %></a><% } %>
+          <a href="<%= path %>?resource=blocked&amp;parentId=<%= row.id %>">黑名单 <%= row._count.userBlockByBlockerId %></a>
+        </td>
+        <% if(ctx.enabled.includes('wallet')){ %><td><%= balance %></td><% }} %>
+        <td class="identifier"><%= row.id %></td>
+        <td><%= row.signup?.completedAt?'已完成引导':'未完成引导' %></td>
+        <td><span class="badge <%= row.status==='active'?'ok':'' %>"><%= row.status==='active'?'正常':'已停用' %></span></td>
+        <td class="time"><%= date(row.createdAt) %></td>
+        <% if(editable){ %><td class="actions">
+        <details><summary>编辑用户</summary>
+          <form method="post" enctype="multipart/form-data">
+            <%- include('fields') %>
+            <input type="hidden" name="id" value="<%= row.id %>">
+            <input type="hidden" name="updatedAt" value="<%= row.updatedAt.toISOString() %>">
+            <label>昵称<input name="displayName" value="<%= row.displayName %>" maxlength="80" required></label>
+            <% if(manager){ %><%- include('profile-fields',{user:row}) %><% } %>
+            <label>简介<textarea name="bio" maxlength="500"><%= row.bio %></textarea></label>
+            <div class="bar section">
+              <button name="action" value="edit">保存资料</button>
+              <% if(manager){ %><button name="action" value="<%= row.status==='active'?'suspend':'activate' %>"><%= row.status==='active'?'停用并退出所有设备':'恢复账号' %></button><% } %>
+            </div>
+          </form>
+        </details>
+      <% if(manager){ %><%- include('profile-actions',{row,balance}) %>
+      <%- include('delete',{row,message:'永久删除 '+row.displayName+' 的账号、身份、会话、登录记录、社交关系、发布内容、评论、房间、钱包、流水、订单及未共享个人媒体，不退款。该用户有 '+row._count.media+' 条媒体记录。'}) %><% } %>
+        </td><% } %>
+      </tr>
+    <% } %></tbody>
+  </table></div>
+<% } %>
+<% if(key==='policy'){const doc=rows[0] %>
+  </div>
+    <div class="bar"><h2>隐私政策与用户协议</h2><small><%= doc?'版本 '+doc.revision:'未发布' %></small></div>
+    <div class="languages"><% for(const [code,label] of Object.entries(locales)){ %>
+      <a href="?locale=<%= code %>" aria-current="<%= code===locale %>"><%= label %></a>
+    <% } %></div>
+    <form method="post">
+      <%- include('fields') %>
+      <input type="hidden" name="locale" value="<%= locale %>">
+      <input type="hidden" name="documentVersion" value="<%= doc?.revision||0 %>">
+      <label>用户协议<textarea name="userAgreement" maxlength="200000" rows="10" required <%= manager?'':'readonly' %>><%= doc?.userAgreement||'' %></textarea></label>
+      <label>隐私政策<textarea name="privacyPolicy" maxlength="200000" rows="10" required <%= manager?'':'readonly' %>><%= doc?.privacyPolicy||'' %></textarea></label>
+      <% if(manager){ %><button name="action" value="publish" class="primary">发布新版本</button><% } %>
+    </form>
+    <details><summary>最近发布记录</summary><% for(const item of history){ %><p>版本 <%= item.revision %> · <%= date(item.createdAt) %></p><% } %></details>
+
+<% } %>
+<% if(key==='media'){ %>
+    <% if(editable){ %><details class="add"><summary>上传共享媒体</summary>
+      <form method="post" enctype="multipart/form-data">
+        <%- include('fields') %>
+        <label>上传到当前应用的共享媒体库<input type="file" name="file" accept="image/png,image/jpeg,image/webp,video/mp4,audio/mp4,audio/wav,.m4a,.wav" required></label>
+        <p>单个文件最大 8 MiB。MP4 视频及 M4A、WAV 语音需要在功能规则中开启音视频上传。</p>
+        <button name="action" value="upload" class="primary">上传共享媒体</button>
+      </form>
+    </details><% } %>
+  </div>
+  <div class="table-wrap"><table data-paged aria-label="媒体库">
+   <thead><tr><% if(editable){ %><th>预览</th><% } %><th>媒体编号</th><th>格式</th><th>存储位置</th><th>大小</th><th>可见范围</th><th>头像引用</th><th>上传时间</th><% if(editable){ %><th>操作</th><% } %></tr></thead>
+   <tbody><% for(const row of list){ %><tr>
+    <% if(editable){ %><td>
+      <% if(row.mime.startsWith('image/')){ %>
+        <a target="_blank" rel="noopener" href="/admin/files/<%= ctx.app.id %>/<%= row.id %>"><img class="thumb" loading="lazy" alt="图片" src="/admin/files/<%= ctx.app.id %>/<%= row.id %>"></a>
+      <% }else if(row.mime.startsWith('audio/')){ %>
+        <audio controls preload="none" src="/admin/files/<%= ctx.app.id %>/<%= row.id %>"></audio>
+      <% }else{ %>
+        <video controls preload="none" width="180" src="/admin/files/<%= ctx.app.id %>/<%= row.id %>"></video>
+      <% } %>
+    </td><% } %>
+    <td class="identifier"><%= row.id %></td><td><%= row.mime %></td>
+    <td><%= !row.blob.objectKey?'历史数据库':row.blob.objectKey.startsWith('admin-v2/test/')?'测试存储':'阿里云 OSS' %></td><td><%= Math.ceil(row.size/1024) %> KiB</td>
+    <td><%= row.shared?'应用共享':'用户私有' %></td><td><%= row._count.avatars %></td>
+    <td class="time"><%= date(row.createdAt) %></td>
+    <% if(editable){ %><td class="actions">
+        <% if(editable){ %><a target="_blank" rel="noopener" href="/admin/files/<%= ctx.app.id %>/<%= row.id %>">查看文件 ↗</a><% } %>
+        <% if(manager){ %><%- include('delete',{row,message:'仍在使用的媒体无法删除。最后一条引用删除后将清理存储文件。'}) %><% } %>
+    </td><% } %>
+   </tr><% } %></tbody>
+  </table></div>
+<% } %>
+<% if(key==='moderation'){ %>
+  </div>
+  <div class="table-wrap"><table data-grid aria-label="举报与反馈">
+   <thead><tr><th>类型</th><th>原因</th><th>提交人</th><th>状态</th><th>提交时间</th><th>操作</th></tr></thead>
+   <tbody><% for(const row of list){ %><tr>
+    <td><%= row.kind==='report'?'举报':'反馈' %></td><td><%= row.reason %></td><td class="identifier"><%= row.reporterId?userName(row.reporterId):'匿名' %></td>
+    <td><span class="badge <%= row.status==='resolved'?'ok':row.status==='pending'?'warn':'' %>"><%= statusNames[row.status] %></span></td>
+    <td class="time"><%= date(row.createdAt) %></td><td class="actions">
+      <details><summary><%= editable?'处理':'详情' %></summary>
+        <h3><%= row.reason %></h3>
+        <p><%= date(row.createdAt) %> · 来自 <%= row.reporterId?userName(row.reporterId):'匿名' %>　<%= row.contact||'' %></p>
+        <% if(row.targetId){ %><p>举报对象　<%= row.targetType %> · <%= row.targetId %></p><% } %>
+        <p><%= row.detail %></p>
+        <% if(editable){ %>
+          <form method="post">
+            <%- include('fields') %>
+            <input type="hidden" name="id" value="<%= row.id %>">
+            <input type="hidden" name="updatedAt" value="<%= row.updatedAt.toISOString() %>">
+            <label>处理结果（举报人可见）<input name="result" maxlength="190" value="<%= row.result||'' %>"></label>
+            <div class="bar section"><button name="action" value="resolved">标记已解决</button><button name="action" value="dismissed">驳回</button><button name="action" value="pending">重新打开</button></div>
+          </form>
+        <% } %>
+      </details>
+        <% if(manager){ %><%- include('delete',{row,message:'将永久删除这条工单及其处理记录。'}) %><% } %>
+    </td>
+   </tr><% } %></tbody>
+  </table></div>
+<% } %>
+<% if(!["profile","moderation","policy","media"].includes(key)){ %><%- include("business",{manager,list,date,editable}) %><% } %>
+<% if(key!=='policy'){ %>
+
+  <%- include('pager') %>
+<% } %>
+</section></main></div></body></html>

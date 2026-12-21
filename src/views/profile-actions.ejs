@@ -1,0 +1,66 @@
+<details><summary>账号管理</summary>
+  <h3><%= row.displayName %></h3><p><%= row.id %></p>
+  <% if(ctx.enabled.includes('media')){ %>
+  <form method="post" enctype="multipart/form-data">
+    <%- include('fields') %>
+    <input type="hidden" name="id" value="<%= row.id %>">
+    <input type="hidden" name="updatedAt" value="<%= row.updatedAt.toISOString() %>">
+    <label>新头像<input type="file" name="file" accept="image/png,image/jpeg,image/webp" required></label>
+    <button name="action" value="avatar">上传并更换头像</button>
+  </form>
+  <% } %>
+  <% if(ctx.enabled.includes('wallet')){ %>
+  <form method="post">
+    <%- include('fields') %>
+    <input type="hidden" name="id" value="<%= row.id %>">
+    <input type="hidden" name="updatedAt" value="<%= row.updatedAt.toISOString() %>">
+    <input type="hidden" name="previousBalance" value="<%= balance %>">
+    <label>调整后金币余额（当前 <%= balance %>）<input type="number" name="balance" min="0" step="0.01" required></label>
+    <label>调整原因<input name="note" maxlength="300" required></label>
+    <%- include('confirm',{hint:'确认按差额生成一条钱包流水'}) %>
+    <button name="action" value="balance">调整余额</button>
+  </form>
+  <% } %>
+  <% const identities=row.identities.filter(i=>['email','phone'].includes(i.provider))
+  if(identities.length){ %>
+  <form method="post">
+    <%- include('fields') %>
+    <input type="hidden" name="id" value="<%= row.id %>">
+    <input type="hidden" name="updatedAt" value="<%= row.updatedAt.toISOString() %>">
+    <label>登录账号<select name="provider"><% for(const identity of identities){ %><option value="<%= identity.provider %>"><%= identity.subject %></option><% } %></select></label>
+    <div class="pair">
+      <label>用户新密码<input type="password" name="newPassword" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+      <label>再次输入新密码<input type="password" name="repeatPassword" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+    </div>
+    <%- include('confirm',{hint:'重置密码后退出该用户全部设备'}) %>
+    <button name="action" value="resetPassword">重置密码</button>
+  </form>
+  <% } %>
+  <details><summary>修改或绑定登录账号</summary>
+    <form method="post">
+      <%- include('fields') %>
+      <input type="hidden" name="id" value="<%= row.id %>">
+      <input type="hidden" name="updatedAt" value="<%= row.updatedAt.toISOString() %>">
+      <p><%= identities.map(i=>i.subject).join('、')||'暂无邮箱或手机登录身份' %></p>
+      <label>登录方式<select name="provider"><option value="email">邮箱</option><option value="phone">手机号</option></select></label>
+      <label>新账号<input name="subject" required maxlength="190"></label>
+      <label>仅首次绑定时设置密码<input type="password" name="newPassword" autocomplete="new-password" minlength="8" maxlength="128"></label>
+      <%- include('confirm',{hint:'确认变更登录账号并退出全部设备'}) %>
+      <button name="action" value="identity">保存登录账号</button>
+    </form>
+  </details>
+  <% if(ctx.enabled.includes('games')){ %>
+  <details><summary>校正游戏分数</summary>
+    <form method="post">
+      <%- include('fields') %>
+      <input type="hidden" name="id" value="<%= row.id %>">
+      <input type="hidden" name="updatedAt" value="<%= row.updatedAt.toISOString() %>">
+      <pre><%= JSON.stringify(row.gameScores||{},null,2) %></pre>
+      <label>排行榜标识<input name="gameKey" required maxlength="64"></label>
+      <label>新分数（留空移除该项）<input type="number" name="score" min="0" max="2147483647"></label>
+      <%- include('confirm',{hint:'确认校正该排行榜成绩'}) %>
+      <button name="action" value="score">保存分数</button>
+    </form>
+  </details>
+  <% } %>
+</details>

@@ -1,0 +1,15 @@
+<%- include('head',{title:'管理员登录'}) %>
+<main class="center">
+  <section class="panel narrow">
+    <div class="brand"><b>V2</b> 应用管理平台</div>
+    <h1>管理员登录</h1>
+    <form method="post" action="/admin/login">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <label>邮箱<input type="email" name="email" autocomplete="username" placeholder="name@example.com" value="<%= email %>" required></label>
+      <label>密码<input type="password" name="password" autocomplete="current-password" required></label>
+      <% if (error) { %><p role="alert"><%= error %></p><% } %>
+      <button class="primary">登录</button>
+    </form>
+  </section>
+</main>
+</body></html>

@@ -1,0 +1,3 @@
+ALTER TABLE `App` ADD COLUMN `navigation` JSON NULL;
+ALTER TABLE `Membership` ADD COLUMN `modules` JSON NULL;
+ALTER TABLE `AuditLog` ADD COLUMN `detail` JSON NULL;

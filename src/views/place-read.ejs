@@ -1,0 +1,13 @@
+<%- include('shell',{title:'地点与清单'}) %>
+<section class="panel section">
+  <%- include('tabs',{tabs:{'':'地点管理',...placePages}}) %>
+  <%- include('search') %>
+  <div class="tools"><%= grid.resource==='lists'?'仅展示公开清单':'地点笔记' %></div>
+  <div class="table-wrap"><table data-paged aria-label="<%= placePages[grid.resource] %>">
+    <thead><tr><th>作者</th><th>内容</th><th>状态</th></tr></thead>
+    <tbody><% for(const row of rows){ %>
+      <tr><td><%= row.name %></td><td><%= row.text %></td><td><%= grid.options[row.status]||row.status %></td></tr>
+    <% } %></tbody>
+  </table></div>
+  <%- include('pager') %>
+</section></main></div></body></html>

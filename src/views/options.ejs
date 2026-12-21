@@ -1,0 +1,11 @@
+<% for(const [group,list] of Object.entries(groups)){ %>
+<fieldset class="options" <%= page==='settings'?({'业务收费':'id=fees','登录管理':'id=login-methods'}[group]||''):'' %>>
+  <legend><%= group %></legend>
+  <% for(const id of list){const item=catalog[id] %>
+    <label><input type="checkbox" name="<%= fieldName %>" value="<%= id %>" data-needs="<%= item.requires.join(',') %>" <%= checked.includes(id)?'checked':'' %>><%= feeItems.find(row=>row.key===id)?.label||item.label %>
+    <% if(item.requires.length && fieldName==='features'){ %>
+      <span>依赖 <%= item.requires.map(k=>features[k]).join('、') %></span>
+    <% } %></label>
+  <% } %>
+</fieldset>
+<% } %>

@@ -1,0 +1,28 @@
+<form method="post" action="/admin/members?<%= grid.params() %>" autocomplete="off">
+  <%- include('fields') %>
+  <input type="hidden" name="memberVersion" value="<%= member?membershipVersion(member):'new' %>">
+  <% if(member){ %>
+    <input type="hidden" name="email" value="<%= member.admin.email %>">
+  <% }else{ %>
+    <div class="pair">
+      <label>成员邮箱<input type="email" name="email" required></label>
+      <label>新账号初始密码<input type="password" minlength="12" maxlength="128" name="password" autocomplete="new-password" placeholder="已有账号请留空"></label>
+    </div>
+  <% } %>
+  <div class="pair">
+    <label>所属角色<select name="role">
+      <% for(const id of ['viewer','operator','owner']){ %>
+        <option value="<%= id %>" <%= member?.role===id?'selected':'' %>><%= roles[id] %></option>
+      <% } %>
+      <% if(member){ %><option value="remove">从此应用移除</option><% } %>
+    </select></label>
+    <label>模块范围<select name="scope">
+      <option value="all">全部模块</option><option value="custom" <%= member?.modules?'selected':'' %>>仅所选模块</option>
+    </select></label>
+  </div>
+  <details <%= member?.modules?'open':'' %>><summary>选择授权模块（应用管理员始终拥有全部）</summary>
+    <%- include('options',{checked:member?.modules||[],fieldName:'modules'}) %>
+  </details>
+  <label>确认当前管理员密码<input type="password" name="confirmPassword" required autocomplete="current-password"></label>
+  <button class="primary"><%= member?'保存成员变更':'添加并授权' %></button>
+</form>

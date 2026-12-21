@@ -1,0 +1,6 @@
+<input type="hidden" name="csrf" value="<%= csrf %>">
+<input type="hidden" name="version" value="<%= session.version %>">
+<% if(ctx){ %>
+<input type="hidden" name="appId" value="<%= ctx.app.id %>">
+<input type="hidden" name="revision" value="<%= ctx.app.revision %>">
+<% } %>

@@ -1,0 +1,75 @@
+<% const periods={daily:'每天',monthly:'每月',lifetime:'永久'}
+const date=value=>value?.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})||'—'
+const records=grid.resource==='records' %>
+<%- include('shell',{title:'业务收费'}) %>
+<% if(saved){ %><p class="success" role="status">收费规则已保存。</p><% } %>
+<section class="panel section">
+  <%- include('tabs',{tabs:{'':'收费规则',records:'收费记录'}}) %>
+  <%- include('search') %>
+  <div class="tools">
+    <% if(records){ %><span>实扣仅统计已扣费的金币，未扣费请求保留当时报价。</span>
+    <% }else{ %><span>仅显示当前应用已开通且有权查看的收费项目。</span>
+    <% if(ctx.manager){ %><a href="/admin/settings#fees">配置收费项目</a><% }} %>
+  </div>
+  <div class="table-wrap">
+  <% if(!records){ %>
+    <table data-paged aria-label="收费规则">
+      <thead><tr><th>收费项目</th><th>业务标识</th><th>单价（金币）</th><th>收费方式</th><th>免费次数</th><th>重置周期</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>
+      <% for(const row of panel.rules){const quota=row.mode==='quota' %>
+        <tr>
+          <td><%= row.label %></td><td><%= row.type %></td><td><%= row.price %></td>
+          <td><%= quota?'含免费额度':'每次收费' %></td>
+          <td><%= quota?row.freeLimit:'—' %></td><td><%= quota?periods[row.period]:'—' %></td>
+          <td><span class="badge <%= row.enabled?'ok':'' %>"><%= row.enabled?'已启用':'已停用' %></span></td>
+          <td class="actions">
+            <% if(ctx.manager){ %>
+            <details><summary>编辑</summary>
+              <form method="post">
+                <%- include('fields') %>
+                <input type="hidden" name="businessType" value="<%= row.type %>">
+                <input type="hidden" name="updatedAt" value="<%= row.updatedAt?.toISOString()||'new' %>">
+                <h3><%= row.label %></h3>
+                <label>单价（金币）<input name="price" type="number" min="0" max="100000000" value="<%= row.price %>" required></label>
+                <label>收费方式<select name="mode"><option value="once">每次收费</option><option value="quota" <%= quota?'selected':'' %>>含免费额度</option></select></label>
+                <div class="pair" data-quota>
+                  <label>免费次数<input name="freeLimit" type="number" min="0" max="100000000" value="<%= row.freeLimit %>" required></label>
+                  <label>重置周期<select name="period">
+                    <% for(const [value,label] of Object.entries(periods)){ %><option value="<%= value %>" <%= value===row.period?'selected':'' %>><%= label %></option><% } %>
+                  </select></label>
+                </div>
+                <label><input name="enabled" type="checkbox" <%= row.enabled?'checked':'' %>>启用收费</label>
+                <p>启用时单价至少为 1 金币。免费额度按北京时间计算，停用后保留使用记录。</p>
+                <button class="primary" name="action" value="fee">保存规则</button>
+              </form>
+            </details>
+            <% } %>
+            <a href="?resource=records&amp;facet=<%= row.type %>">查看记录</a>
+          </td>
+        </tr>
+      <% } %>
+      </tbody>
+    </table>
+  <% }else{ %>
+    <table data-paged aria-label="收费记录">
+      <thead><tr><th>收费项目</th><th>用户</th><th>报价（金币）</th><th>实扣（金币）</th><th>收费结果</th><th>时间</th><th>操作</th></tr></thead>
+      <tbody>
+      <% for(const row of panel.records){ %>
+        <tr>
+          <td><%= panel.labels[row.businessType] %></td><td><%= row.user.displayName %></td>
+          <td><%= row.price %></td><td><%= row.outcome==='paid'?row.price:0 %></td>
+          <td><span class="badge <%= row.outcome==='paid'?'ok':'' %>"><%= panel.outcomes[row.outcome]||row.outcome %></span></td>
+          <td class="time"><%= date(row.createdAt) %></td>
+          <td class="actions"><details><summary>详情</summary>
+            <h3><%= panel.labels[row.businessType] %> · <%= row.user.displayName %></h3>
+            <p>请求编号　<%= row.requestId %></p><p>关联业务编号　<%= row.resultId||'—' %></p>
+            <p>金币流水号　<%= row.transactionId||'—' %></p><p>记录时间　<%= date(row.createdAt) %></p>
+          </details></td>
+        </tr>
+      <% } %>
+      </tbody>
+    </table>
+  <% } %>
+  </div>
+  <%- include('pager') %>
+</section></main></div></body></html>

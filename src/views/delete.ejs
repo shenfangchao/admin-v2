@@ -1,0 +1,17 @@
+<details class="danger"><summary><%= locals.removeLabel||(locals.removeMember?'移除成员':'永久删除') %></summary>
+  <form method="post" action="/admin/manage/<%= key %>?<%= grid.params() %>">
+    <%- include('fields') %>
+    <input type="hidden" name="id" value="<%= row.id %>">
+    <% if(row.reverseId){ %><input type="hidden" name="reverseId" value="<%= row.reverseId %>"><% } %>
+    <% if(row.updatedAt){ %><input type="hidden" name="updatedAt" value="<%= row.updatedAt.toISOString() %>"><% } %>
+    <% if(locals.resource){ %>
+      <input type="hidden" name="resource" value="<%= resource %>">
+      <input type="hidden" name="parentId" value="<%= grid.parentId %>">
+    <% } %>
+    <% if(!locals.removeMember){ %><p>目标编号　<%= row.id %></p><% } %>
+    <p><%= message %></p>
+    <label><input type="checkbox" name="confirm" value="yes" required><%= locals.removeMember?'我确认移除该成员':'我确认此操作不可撤销' %></label>
+    <label>管理员密码<input type="password" name="password" autocomplete="current-password" required></label>
+    <button name="action" value="delete"><%= locals.removeMember?'确认移除':'确认删除' %></button>
+  </form>
+</details>

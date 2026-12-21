@@ -1,0 +1,6 @@
+<% if(ctx.enabled.includes('media')){ %>
+<label><%= caption %>
+  <input type="file" name="pictures" accept="image/jpeg,image/png,image/webp<%= locals.video?',video/mp4':'' %>" <%= locals.many?'multiple':'' %>>
+</label>
+<span class="upload-help">每个文件最大 8 MiB<%= locals.many?'，最多 6 个，总计 30 MiB。第一张图片用作封面。':'' %></span>
+<% }else{ %><p>请先在功能配置中启用媒体资源。</p><% } %>

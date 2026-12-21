@@ -1,0 +1,1745 @@
+[
+  {
+    "method": "GET",
+    "path": "/",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/apps",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/apps",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/apps/:id/select",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/apps/delete",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/audit",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/dashboard",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/files/:appId/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/login",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/login",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/logout",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/manage/:key",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/manage/:key",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/members",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/members",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/modules/:key",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/modules/:key",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/navigation",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/navigation",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/settings",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/admin/settings",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/admin/user-options",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/assets/console.js",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/assets/main.css",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/health/live",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/health/ready",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/auth/apple",
+    "exampleStatuses": [
+      200,
+      401,
+      403
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/auth/apple/nonce",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/auth/login",
+    "exampleStatuses": [
+      200,
+      401
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/auth/logout",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/auth/phone/send-code",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/auth/refresh",
+    "exampleStatuses": [
+      200,
+      401
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/auth/register",
+    "exampleStatuses": [
+      201,
+      409
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/bootstrap",
+    "exampleStatuses": [
+      200,
+      401,
+      403
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/features/:key",
+    "exampleStatuses": [
+      200,
+      403
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/feedback",
+    "exampleStatuses": [
+      201,
+      401
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/legal-documents",
+    "exampleStatuses": [
+      200,
+      404
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/legal-documents/accept",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/media/:id",
+    "exampleStatuses": [
+      404
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/media/:id",
+    "exampleStatuses": [
+      404,
+      409
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/media/:id/content",
+    "exampleStatuses": [
+      206,
+      416
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/media/upload",
+    "exampleStatuses": [
+      201,
+      415
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/onboarding/complete",
+    "exampleStatuses": [
+      200,
+      422
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/onboarding/config",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/onboarding/draft",
+    "exampleStatuses": [
+      200,
+      409
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/onboarding/me",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/reports",
+    "exampleStatuses": [
+      201,
+      404
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/reports",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/search",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/social/:id/block",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/social/:id/block",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/social/:id/favorite",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/social/:id/favorite",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/social/:id/follow",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/social/:id/follow",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/:id/followers",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/:id/following",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/social/:id/like",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/social/:id/like",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/social/:id/requests",
+    "exampleStatuses": [
+      403
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/blocked",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/favorites",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/followers",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/following",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/friends",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/likes",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/reported",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/requests",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/social/me/requests/:id/accept",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/social/me/requests/:id/cancel",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/social/me/requests/:id/reject",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/social/me/reservations",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/users/:id/block",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/users/:id/block",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/users/:id/favorite",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/users/:id/favorite",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/users/:id/follow",
+    "exampleStatuses": [
+      200,
+      403
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/users/:id/follow",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/:id/followers",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/:id/following",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/users/:id/like",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/users/:id/like",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/:id/place-media",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/:id/place-profile",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/:id/place-profile/places",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/:id/places",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/users/:id/requests",
+    "exampleStatuses": [
+      201,
+      403
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/interests",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me",
+    "exampleStatuses": [
+      200,
+      401
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v2/users/me",
+    "exampleStatuses": [
+      200,
+      422
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/users/me",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/blocked",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/favorites",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/followers",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/following",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/friends",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/users/me/game-score",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/likes",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/users/me/ranking-score",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/reported",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/requests",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/users/me/requests/:id/accept",
+    "exampleStatuses": [
+      200,
+      403
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/users/me/requests/:id/cancel",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/users/me/requests/:id/reject",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/users/me/reservations",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/bottles",
+    "exampleStatuses": [
+      201
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/bottles",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/bottles/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/bottles/:id/read",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/bottles/:id/replies",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/bottles/:id/replies",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/bottles/:id/return",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/bottles/pick",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/bottles/usage",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/conversations",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/conversations",
+    "exampleStatuses": [
+      201,
+      403
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/conversations/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/conversations/:id/clear",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/conversations/:id/gifts",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/conversations/:id/messages",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/conversations/:id/messages",
+    "exampleStatuses": [
+      200,
+      201,
+      403
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/conversations/:id/read",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/conversations/:id/restore",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/direct-gift-orders",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/direct-gifts",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/groups",
+    "exampleStatuses": [
+      201
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/groups",
+    "exampleStatuses": [
+      403
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/groups/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/groups/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/groups/:id/join",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/groups/:id/leave",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/groups/:id/members",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/groups/:id/messages",
+    "exampleStatuses": [
+      200,
+      404
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/groups/:id/messages",
+    "exampleStatuses": [
+      200,
+      201
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/groups/:id/read",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/calls",
+    "exampleStatuses": [
+      200,
+      403
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/calls/:id",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/calls/:id/accept",
+    "exampleStatuses": [
+      409
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/calls/:id/cancel",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/calls/:id/end",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/calls/:id/reject",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/calls/:id/token",
+    "exampleStatuses": [
+      409
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/calls/availability/:userId",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/calls/heartbeat",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/room-gift-orders",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/room-gifts",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/room-topics",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/rooms",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/rooms",
+    "exampleStatuses": [
+      201
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/rooms/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v2/rooms/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/rooms/:id/end",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/rooms/:id/gifts",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/rooms/:id/hand-raise",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/rooms/:id/hand-raise",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/rooms/:id/members/:userId/hand-raise",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/rooms/:id/members/:userId/speaker",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/rooms/:id/members/:userId/speaker",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/rooms/:id/membership",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/rooms/:id/membership",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/rooms/:id/messages",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/rooms/:id/messages",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/rooms/:id/mine-party",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/rooms/:id/mine-party/action",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/rooms/:id/mine-party/result-dismiss",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/rooms/:id/mine-party/side",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/rooms/:id/reservation",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/rooms/:id/reservation",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/rooms/:roomId/invitations",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/activities",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/activities",
+    "exampleStatuses": [
+      201
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/activities/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/activities/:id/comments",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/activities/:id/comments/:commentId",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/activities/:id/favorite",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/activities/:id/favorite",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/activities/:id/like",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/activities/:id/like",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/activities/:id/participation",
+    "exampleStatuses": [
+      200,
+      400
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/activities/:id/participation",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/contents",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/contents",
+    "exampleStatuses": [
+      201
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/contents/:id",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v2/contents/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/contents/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/contents/:id/bookmark",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/contents/:id/bookmark",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/contents/:id/comments",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/contents/:id/comments/:commentId",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/contents/:id/reactions/:type",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/contents/:id/reactions/:type",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/contents/:id/views",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/discover",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/discover",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/discover-tags",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/discover/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/discover/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/discover/:id/comments",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/discover/:id/comments/:commentId",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/discover/:id/favorite",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/discover/:id/favorite",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/discover/:id/like",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/discover/:id/like",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/discover/:id/participation",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/discover/:id/participation",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/video-tags",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/friends/discover",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/lists",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/lists",
+    "exampleStatuses": [
+      201,
+      400
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/lists/:id",
+    "exampleStatuses": [
+      404
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/lists/:id",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/lists/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/lists/:id/invitation",
+    "exampleStatuses": [
+      200,
+      404
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/lists/:id/share",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/lists/shareable",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/notes",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notes",
+    "exampleStatuses": [
+      201
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/notes/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/notes/:id/comments",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notes/:id/comments",
+    "exampleStatuses": [
+      201
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/notes/:id/comments/:commentId",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notes/:id/delete",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notes/:id/like",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notes/:id/list",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notes/:id/rating",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notes/:id/share",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/:id/comments",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/places/:id/comments",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/places/:id/comments/:commentId",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/:id/notes",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/:id/people",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/places/:id/rating",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/places/:id/save",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/places/:id/share",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/places/:id/visibility",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/places/:id/visit",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/cities",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/map",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/places/recommendations",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/places/reset",
+    "exampleStatuses": [
+      409
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/reset/preview",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/saved",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/shareable",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/starter",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/places/visited",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/business-fees/:type",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/referrals/me",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/shop/equipment",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/shop/equipment/:slot",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/shop/equipment/:slot",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/shop/inventory",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/shop/orders",
+    "exampleStatuses": [
+      200,
+      201
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/shop/products",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/wallet",
+    "exampleStatuses": [
+      401
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/wallet/apple/purchases",
+    "exampleStatuses": [
+      200,
+      201,
+      400,
+      403,
+      409,
+      503
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/wallet/products",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/wallet/rewards/daily-check-in",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/wallet/rewards/daily-check-in",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/wallet/transactions",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/wallet/unlock/:contentId",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/budgets",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/budgets",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/expenses",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/expenses",
+    "exampleStatuses": [
+      201
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/expenses/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/expenses/summary",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/games/leaderboard",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/leaderboards",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/leaderboards/:key/entries",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/mine-party/host-room",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/pool-master/host-room",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/pool-master/matches/:id/result",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/pool-master/rooms/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/pool-master/rooms/:id/challenge",
+    "exampleStatuses": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/pool-master/rooms/:id/matches",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/records",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/records",
+    "exampleStatuses": [
+      201,
+      400
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/records/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v2/records/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v2/records/:id",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/notifications",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notifications/:id/read",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notifications/batch",
+    "exampleStatuses": [
+      200,
+      400
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/notifications/read-all",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/push/devices/register",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/push/devices/unregister",
+    "exampleStatuses": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/push/preferences",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v2/push/preferences",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/push/unread-count",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v2/realtime/ticket",
+    "exampleStatuses": [
+      200
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v2/realtime/unread",
+    "exampleStatuses": [
+      200
+    ]
+  }
+]

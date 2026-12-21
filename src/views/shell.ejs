@@ -1,0 +1,47 @@
+<%- include('head',{title}) %>
+<script src="/assets/console.js" defer></script>
+<% const activeGroup = ctx?.adminNav.find(item=>item.key===(locals.key==='inbox'?'realtime':locals.key))?.group || '平台管理'
+const icons={
+  apps:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  dashboard:'M3 20V4 M3 20h18 M7 16v-5 M12 16V5 M17 16V8',
+  settings:'M3 7h5m4 0h9M3 17h9m4 0h5 M8 4h4v6H8z M12 14h4v6h-4z',
+  navigation:'M9 3h6v5H9z M12 8v4 M5 16v-4h14v4 M2 16h6v5H2z M16 16h6v5h-6z',
+  members:'M16 21v-2a6 6 0 0 0-12 0v2M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7 M18 14q4 1 4 7',
+  audit:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4'
+} %>
+<div class="workspace">
+  <aside id="sidebar">
+    <div class="brand"><b>V2</b> 应用管理平台</div>
+    <nav aria-label="后台导航">
+      <% for(const [id,label] of Object.entries(pages)){
+        if(id!=='apps'&&!ctx)continue
+        if(id==='members'&&!ctx?.platform)continue
+        if(!['apps','dashboard'].includes(id)&&!ctx?.manager)continue
+      %>
+        <a href="/admin/<%= id %>" class="<%= id===page?'current':'' %>">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="<%= icons[id] %>"/></svg><%= label %>
+        </a>
+      <% } %>
+      <% for (const [group,items] of Object.entries(ctx?.menu||{})) { %>
+        <details open><summary><%= group %></summary>
+        <% for(const item of items){ %>
+          <a href="/admin/<%= sections[item.key]?'manage':'modules' %>/<%= item.key %>" class="<%= ['module','manage'].includes(page)&&key===item.key?'current':'' %>"><%= item.label %></a>
+        <% } %>
+        </details>
+      <% } %>
+    </nav>
+  </aside>
+  <main class="content">
+    <header class="bar">
+      <div class="bar crumb">
+        <button class="icon" type="button" id="toggle-menu" aria-label="切换导航" aria-controls="sidebar"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+        <span><%= activeGroup %></span><h1><%= title %></h1>
+      </div>
+      <form class="bar account" method="post" action="/admin/logout">
+        <% if(ctx){ %><a href="/admin/apps" title="<%= ctx.app.publicId %> · 版本 <%= ctx.app.revision %>"><%= ctx.app.name %></a><% } %>
+        <span><%= session.admin.email %></span>
+        <small><%= session.admin.role==='PLATFORM'?'平台管理员':roles[ctx?.role]||'应用成员' %></small>
+        <input type="hidden" name="csrf" value="<%= csrf %>">
+        <button>退出登录</button>
+      </form>
+    </header>

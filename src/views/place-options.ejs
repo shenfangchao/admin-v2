@@ -1,0 +1,9 @@
+<div class="place-options">
+  <input type="search" placeholder="搜索地点或城市" aria-label="搜索地点或城市">
+  <div>
+    <% for(const item of panel.places){ %>
+    <label><input type="checkbox" name="<%= field %>" value="<%= item.id %>" <%= selected.includes(item.id)?'checked':'' %>><%= item.title %> · <%= item.section %></label>
+    <% } %>
+    <% if(!panel.places.length){ %><p>请先发布地点</p><% } %>
+  </div>
+</div>

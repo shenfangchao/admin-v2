@@ -1,0 +1,69 @@
+<%- include('shell',{title:'应用管理'}) %>
+<section class="panel section">
+  <%- include('search') %>
+  <div class="tools">
+    <% if(session.admin.role==='PLATFORM'){ %>
+    <details class="add"><summary>创建应用</summary>
+        <form method="post" action="/admin/apps">
+          <input type="hidden" name="csrf" value="<%= csrf %>">
+          <input type="hidden" name="version" value="<%= session.version %>">
+          <label>应用名称<input name="name" required maxlength="80" placeholder="输入应用名称"></label>
+          <label>App ID<input name="publicId" pattern="[a-zA-Z0-9_\-]{3,48}" placeholder="3–48 位字母、数字、下划线或短横线" required></label>
+          <label>默认语言<select name="locale"><% for (const [id,label] of Object.entries(locales)) { %><option value="<%= id %>"><%= label %></option><% } %></select></label>
+          <details><summary>选择初始功能</summary>
+            <%- include('options',{checked:[],fieldName:'features'}) %>
+          </details>
+          <p>需要账号功能时，请开启用户资料。</p>
+          <button class="primary">创建并生成密钥</button>
+        </form>
+    </details><% } %>
+    <strong>我的应用 <small><%= grid.total %></small></strong>
+  </div>
+  <div class="table-wrap">
+    <table aria-label="我的应用">
+      <thead><tr><th>应用名称</th><th>App ID</th><th>默认语言</th><th>配置版本</th><th>已启用功能</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead>
+      <tbody>
+      <% for(const app of apps){ %>
+        <tr>
+          <td><strong><%= app.name %></strong></td><td><%= app.publicId %></td>
+          <td><%= locales[app.locale] %></td><td>V<%= app.revision %></td>
+          <td><%= app.features.length %> 项</td>
+          <td><span class="badge <%= app.active?'ok':'' %>"><%= app.active?'正常':'已停用' %></span></td>
+          <td class="time"><%= app.createdAt.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %></td>
+          <td class="actions">
+            <details><summary>详情</summary>
+              <h3><%= app.name %></h3>
+              <% if(session.admin.role==='PLATFORM'||app.members[0]?.role==='owner'){ %>
+              <p>密钥前缀　<%= app.keys.map(k=>k.prefix+'…').join('，') || '无' %></p>
+              <% } %>
+              <p>已启用　<%= app.features.map(f=>features[f.key]).join('、') || '无' %></p>
+            </details>
+            <% if(app.active && app.id===session.appId){ %><a href="/admin/dashboard">查看概览</a>
+            <% }else if(app.active){ %>
+              <form method="post" action="/admin/apps/<%= app.id %>/select">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="version" value="<%= session.version %>">
+                <button>切换应用</button>
+              </form>
+            <% } %>
+            <% if(session.admin.role==='PLATFORM'&&session.appId===app.id){ %>
+            <details class="danger"><summary>永久删除应用</summary>
+              <form method="post" action="/admin/apps/delete">
+                <%- include('fields') %>
+                <p>将永久删除当前应用「<%= app.name %>」的全部用户、内容、订单、钱包、媒体和密钥。保留管理员账号与操作审计。</p>
+                <label>输入完整 App ID「<%= app.publicId %>」<input name="publicId" required autocomplete="off"></label>
+                <%- include('confirm',{hint:'确认永久删除整个应用及其业务数据'}) %>
+                <button>永久删除应用及数据</button>
+              </form>
+            </details>
+            <% } %>
+          </td>
+        </tr>
+      <% } %>
+      <% if(!apps.length){ %><tr><td class="blank" colspan="8"><%= grid.q||grid.status?'暂无符合条件的应用。':'暂无可访问的应用。' %><%= !grid.q&&!grid.status&&session.admin.role==='PLATFORM'?'请先创建应用。':'请联系平台管理员分配应用。' %></td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+<%- include('pager') %>
+</section>
+</main></div></body></html>

@@ -1,0 +1,22 @@
+<% const {page:current,pages:count,total,size,name:sub}=grid
+const pageField=sub?'subPage':'page', sizeField=sub?'subSize':'pageSize'
+const start=Math.max(1,Math.min(current-2,count-4))
+const end=Math.min(count,start+4) %>
+<form method="get" class="pager">
+  <span>共 <%= total %> 条 · 第 <%= current %> / <%= count %> 页</span>
+  <% for(const [name,value] of grid.params()){ if(name!==pageField&&name!==sizeField){ %>
+    <input type="hidden" name="<%= name %>" value="<%= value %>">
+  <% }} %>
+  <select name="<%= sizeField %>" aria-label="每页条数">
+    <% for(const n of grid.sizes){ %><option value="<%= n %>" <%= size===n?'selected':'' %>><%= n %> 条/页</option><% } %>
+  </select>
+  <% if(current>1){ %><a href="?<%= grid.params(current-1) %>">上一页</a><% } %>
+  <% if(start>1){ %><a href="?<%= grid.params(1) %>">1</a><% if(start>2){ %>…<% }} %>
+  <% for(let n=start;n<=end;n++){ %>
+    <a href="?<%= grid.params(n) %>" <%- current===n?'aria-current="page"':'' %>><%= n %></a>
+  <% } %>
+  <% if(end<count){ if(end<count-1){ %>…<% } %><a href="?<%= grid.params(count) %>"><%= count %></a><% } %>
+  <% if(current<count){ %><a href="?<%= grid.params(current+1) %>">下一页</a><% } %>
+  <label>跳至<input type="number" name="<%= pageField %>" min="1" max="<%= count %>" value="<%= current %>" required>页</label>
+  <button>确定</button>
+</form>

@@ -1,0 +1,12 @@
+<%- include('head',{title:'应用已创建'}) %>
+<main class="center">
+  <section class="panel narrow">
+    <div class="brand"><b>V2</b> 应用管理平台</div>
+    <h1>应用已创建</h1>
+    <p>已切换至 <strong><%= app.name %></strong>。请立即保存以下接入凭据，离开此页后无法再次查看完整密钥。</p>
+    <label>X-App-Id<code><%= app.publicId %></code></label>
+    <label>X-App-Key<code><%= key %></code></label>
+    <a class="primary" href="/admin/apps">已保存，返回应用管理</a>
+  </section>
+</main>
+</body></html>

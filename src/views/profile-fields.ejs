@@ -1,0 +1,14 @@
+<label>外部用户 ID<input name="externalId" maxlength="128" value="<%= user?.externalId||'' %>"></label>
+<div class="pair">
+  <label>性别<input name="gender" value="<%= user?.gender||'' %>" maxlength="32"></label>
+  <label>生日<input name="birthDate" type="date" value="<%= user?.birthDate?.toISOString().slice(0,10)||'' %>"></label>
+  <label>语言<input name="locale" maxlength="24" value="<%= user?.locale||'' %>"></label>
+  <label>排序<input name="sortOrder" type="number" min="0" max="999999999" value="<%= user?.sortOrder??'' %>"></label>
+</div>
+<%- include('pictures',{caption:'上传头像'}) %>
+<details><summary>已有头像或外部地址</summary>
+  <label>头像媒体 ID<input name="avatarId" value="<%= user?.avatarId||'' %>" placeholder="本人图片或共享图片"></label>
+  <label>外部头像地址<input name="avatarUrl" type="url" value="<%= user?.avatarId?'':user?.avatarUrl||'' %>" placeholder="https://"></label>
+</details>
+<label>扩展资料（JSON 对象）<textarea name="attributes" rows="3" maxlength="8000"><%= JSON.stringify(user?.attributes||{}) %></textarea></label>
+<p>上传新头像优先，其次使用媒体 ID，清空两项可移除头像。</p>

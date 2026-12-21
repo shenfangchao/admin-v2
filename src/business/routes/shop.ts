@@ -1,0 +1,140 @@
+import type { FastifyInstance } from 'fastify'
+import { equippedGoods } from '../services/virtual-goods.js'
+import { prisma } from '../lib/prisma.js'
+import { serialize } from '../lib/serialize.js'
+import { pageMeta, pagination } from '../lib/http.js'
+import { inventoryIsValid, equipItem, purchaseProduct } from '../services/shop.js'
+
+export default async function shopRoutes(app: FastifyInstance) {
+  app.addHook('preHandler', app.requireUser)
+
+  app.get('/equipment', async (request) => ({
+    data:
+      (await equippedGoods(request.appContext.id, [request.currentUser!.id])).get(request.currentUser!.id) ||
+      [],
+    meta: {},
+  }))
+
+  app.get<{ Querystring: Record<string, string | undefined> }>('/products', async (request) => {
+    const appId = request.appContext.id
+    const userId = request.currentUser!.id
+    const { page, pageSize, skip } = pagination(request.query)
+    const where = {
+      appId,
+      active: true,
+      deletedAt: null,
+      ...(request.query.type ? { type: request.query.type } : {}),
+    }
+    const [products, total, inventory, equipment] = await Promise.all([
+      prisma.catalogProduct.findMany({
+        where,
+        skip,
+        take: pageSize,
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+      }),
+      prisma.catalogProduct.count({ where }),
+      prisma.inventoryItem.findMany({ where: { appId, userId } }),
+      prisma.userEquipment.findMany({ where: { appId, userId } }),
+    ])
+    const now = new Date()
+    const data = products.map((product) => {
+      const owned = inventory.find((item) => item.productId === product.id)
+      return {
+        ...product,
+        owned: Boolean(owned),
+        equipped: Boolean(
+          owned && inventoryIsValid(owned, now) && equipment.some((e) => e.inventoryItemId === owned.id),
+        ),
+      }
+    })
+    return {
+      data: serialize(data),
+      meta: { ...pageMeta(page, pageSize, total), serverTime: now.toISOString() },
+    }
+  })
+
+  app.get<{ Querystring: Record<string, string | undefined> }>('/inventory', async (request) => {
+    const appId = request.appContext.id
+    const userId = request.currentUser!.id
+    const { page, pageSize, skip } = pagination(request.query)
+    const where = { appId, userId, ...(request.query.type ? { type: request.query.type } : {}) }
+    const [items, total, equipment] = await Promise.all([
+      prisma.inventoryItem.findMany({
+        where,
+        skip,
+        take: pageSize,
+        orderBy: [{ acquiredAt: 'desc' }, { id: 'asc' }],
+      }),
+      prisma.inventoryItem.count({ where }),
+      prisma.userEquipment.findMany({ where: { appId, userId } }),
+    ])
+    const now = new Date()
+    return {
+      data: serialize(
+        items.map((item) => ({
+          ...item,
+          expired: !inventoryIsValid(item, now),
+          equipped: inventoryIsValid(item, now) && equipment.some((e) => e.inventoryItemId === item.id),
+          serverTime: now,
+        })),
+      ),
+      meta: { ...pageMeta(page, pageSize, total), serverTime: now.toISOString() },
+    }
+  })
+
+  app.post<{ Body: { productId: string; requestId: string; expectedPrice?: string } }>(
+    '/orders',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['productId', 'requestId'],
+          additionalProperties: false,
+          properties: {
+            expectedPrice: { type: 'string', pattern: '^\\d{1,16}(\\.\\d{1,2})?$' },
+            productId: { type: 'string', format: 'uuid' },
+            requestId: { type: 'string', minLength: 8, maxLength: 64, pattern: '^[a-zA-Z0-9_-]+$' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const result = await purchaseProduct(
+        request.appContext.id,
+        request.currentUser!.id,
+        request.body.productId,
+        request.body.requestId,
+        request.body.expectedPrice,
+      )
+      return reply.code(result.idempotent ? 200 : 201).send({ data: serialize(result), meta: {} })
+    },
+  )
+
+  app.put<{ Params: { slot: string }; Body: { inventoryItemId: string } }>(
+    '/equipment/:slot',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['inventoryItemId'],
+          additionalProperties: false,
+          properties: { inventoryItemId: { type: 'string', format: 'uuid' } },
+        },
+      },
+    },
+    async (request) => ({
+      data: await equipItem(
+        request.appContext.id,
+        request.currentUser!.id,
+        request.params.slot,
+        request.body.inventoryItemId,
+      ),
+      meta: {},
+    }),
+  )
+
+  app.delete<{ Params: { slot: string } }>('/equipment/:slot', async (request) => ({
+    data: await equipItem(request.appContext.id, request.currentUser!.id, request.params.slot, null),
+    meta: {},
+  }))
+}

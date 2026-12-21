@@ -1,0 +1,25 @@
+<% const names={activities:'活动',feeds:'动态',content:'内容或视频',rooms:'语聊房',social:'好友申请',direct:'私信会话',groups:'群聊',bottles:'漂流瓶',records:'用户记录',moderation:'举报与反馈'}
+if(names[key]){ %>
+<details class="add"><summary>新增<%= names[key] %></summary>
+  <form method="post" <%- ['activities','feeds','content','rooms','groups'].includes(key)?'enctype="multipart/form-data"':'' %>>
+    <%- include('fields') %>
+    <label><%= ({rooms:'房主',groups:'建群人',social:'发送方',direct:'发起方',moderation:'提交人'})[key]||'发布用户' %><input name="userId" required maxlength="36"></label>
+    <% if(['social','direct'].includes(key)){ %><label>接收方<input data-scope="<%= key %>" data-resource="<%= key==='direct'?'peers':'requests' %>" name="otherId" required maxlength="36"></label><% } %>
+    <% if(!['social','direct','bottles'].includes(key)){ %><label>标题或名称<input name="title" maxlength="100" required></label><% } %>
+    <% if(key==='content'){ %><label>类型<select name="kind"><option value="post">图文</option><option value="video">视频</option></select></label><% } %>
+    <% if(key==='moderation'){ %><label>类型<select name="kind"><option value="feedback">反馈</option><option value="report">举报</option></select></label><label>举报对象 ID<input name="targetId"></label><% } %>
+    <% if(key==='records'){ %><label>记录类型<input name="kind" maxlength="64" required></label><% } %>
+    <% if(key==='activities'){ %>
+    <div class="pair"><label>开始时间（北京时间）<input name="startAt" type="datetime-local"></label><label>结束时间（北京时间）<input name="endAt" type="datetime-local"></label></div>
+    <% } %>
+    <% if(['activities','feeds','content'].includes(key)){ %>
+    <div class="pair"><% if(key!=='content'){ %><label>栏目<input name="section" maxlength="64"></label><% } %><label>标签<input name="tags" placeholder="多个标签用逗号分隔"></label></div>
+    <%- include('pictures',{caption:key==='content'?'图片或 MP4 视频':'上传图片',many:true,video:key==='content'}) %>
+    <% }else if(key==='rooms'||key==='groups'){ %><%- include('pictures',{caption:key==='rooms'?'房间封面':'群头像'}) %><% } %>
+    <% if(!['direct','groups'].includes(key)){ %>
+    <label><%= ({rooms:'话题',social:'申请留言',records:'记录内容（JSON 对象）'})[key]||'内容' %><textarea name="text" rows="4"><%= key==='records'?'{}':'' %></textarea></label>
+    <% } %>
+    <button class="primary" name="action" value="addRecord">确认新增</button>
+  </form>
+</details>
+<% } %>

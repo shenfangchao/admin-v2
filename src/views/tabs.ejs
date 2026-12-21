@@ -1,0 +1,5 @@
+<div role="navigation" class="module-tabs" aria-label="<%= sections[key] %>">
+  <% for(const [code,label] of Object.entries(tabs)){ %>
+    <a href="/admin/manage/<%= key %><%= code?'?resource='+code:'' %><%= key==='social'&&grid.parentId?'&parentId='+grid.parentId:'' %>" <%= grid.resource===code?'aria-current=page':'' %>><%= label %></a>
+  <% } %>
+</div>
