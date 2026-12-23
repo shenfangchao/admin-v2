@@ -346,11 +346,11 @@ export async function relatedData(db: Tx, appId: string, key: string, grid: Grid
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       ...grid.range(await db.storeProduct.count({ where })),
-      select: { id: true, name: true, productId: true, createdAt: true },
+      select: { id: true, name: true, productId: true, createdAt: true, updatedAt: true, active: true, price: true, priceCurrency: true, grantAmount: true, deletedAt: true },
     })
     return {
       title,
-      rows: rows.map((r) => ({ id: r.id, name: r.name, target: r.productId, time: r.createdAt })),
+      rows: rows.map((r) => ({ ...r, target: r.productId, time: r.createdAt })),
     }
   }
   if (key === 'wallet' && resource === 'purchases') {

@@ -1,3 +1,4 @@
+import { editRecord } from './admin-edit.js'
 import { changeCalls } from './admin-calls.js'
 import { Prisma } from '@prisma/client'
 import { changeRelation } from './admin-social.js'
@@ -116,12 +117,12 @@ export async function managementData(
     return { rows: users, friendCounts, logins, settings: await signupConfig(db, appId), stepNames }
   }
   if (key === 'media') {
-    grid.placeholder = '媒体编号或格式'
+    grid.placeholder = '媒体编号、格式或备注'
     const scope = grid.filter({ shared: '应用共享', private: '用户私有' }, '可见范围')
     const where = {
       appId,
       shared: scope ? scope === 'shared' : undefined,
-      OR: grid.q ? [{ id: term }, { mime: term }] : undefined,
+      OR: grid.q ? [{ id: term }, { mime: term }, { attributes: { path: "$.adminLabel", string_contains: grid.q } }] : undefined,
     }
     return {
       rows: await db.media.findMany({
@@ -221,6 +222,10 @@ export async function manage(
   }
   if (body.pictures && (!Buffer.isBuffer(body.pictures) || body.pictures.length)) {
     if (!manager || !enabled.includes('media')) throw new FormError(403, '需要管理员权限并开启媒体功能')
+  }
+  if (action === 'editRecord') {
+    if (!manager) throw new FormError(403, '需要应用管理员权限')
+    return editRecord(tx, appId, key, body, mediaRule)
   }
   if (key === 'places' && ['createNote', 'createList', 'saveVisit', 'saveReset'].includes(action)) {
     if (!manager) throw new FormError(403, '需要管理员权限')

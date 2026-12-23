@@ -68,7 +68,7 @@ const ratings={Favorite:'最爱',Liked:'喜欢',Okay:'一般',Disliked:'不喜�
       <% if(profiles){ %>
         <td><% if(row.avatarId){ %><img class="avatar" src="<%= file(row.avatarId) %>" alt=""><% } %><%= row.displayName %></td>
         <td><%= row.city||'—' %></td><td><%= row.places.length %></td><td><%= row.relations %></td><td><%= row.notes %></td>
-        <td class="actions"><details><summary>详情</summary><p><%= row.displayName %></p><p><%= row.places.join('、')||'暂无公开地点' %></p></details></td>
+        <td class="actions"><% if(ctx.visible.includes('profile')){ %><a href="/admin/manage/profile?q=<%= row.id %>">编辑用户</a><% } %><details><summary>详情</summary><p><%= row.displayName %></p><p><%= row.places.join('、')||'暂无公开地点' %></p></details></td>
       <% }else{ %>
         <% if(isList){ %>
           <td><% if(row.coverId){ %><img class="thumb" src="<%= file(row.coverId) %>" alt=""><% } %><strong><%= row.title %></strong><br><%= row.owner.displayName %></td>
@@ -83,6 +83,7 @@ const ratings={Favorite:'最爱',Liked:'喜欢',Okay:'一般',Disliked:'不喜�
         <td><span class="badge <%= active?'ok':'' %>"><%= active?'已发布':'已隐藏' %></span></td>
         <td class="time"><%= date(isList?row.updatedAt:row.createdAt) %></td>
         <td class="actions">
+          <%- include('edit-record',{row,part:code,ratings}) %>
           <details><summary>详情</summary><p>编号　<%= row.id %></p>
             <% if(isList){ %>
               <h3><%= row.title %></h3><p><%= row.description %></p>

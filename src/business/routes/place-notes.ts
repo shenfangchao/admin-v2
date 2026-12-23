@@ -77,7 +77,9 @@ async function notesPage(request: FastifyRequest, query: Query, id?: string) {
   if (id) where.id = id
   if (query.authorId) where.authorId = query.authorId
   if (feed === 'place' && !query.placeId?.trim()) badRequest('缺少地点')
-  if (query.placeId) where.placeNote = { appId, placeId: query.placeId, place: placeFilter(appId, {}) }
+  if (query.placeId || query.city) {
+    where.placeNote = { appId, placeId: query.placeId || undefined, place: placeFilter(appId, { city: query.city }) }
+  }
   if (feed === 'friends') {
     where.authorIdRelation = {
       appId,

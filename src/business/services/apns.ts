@@ -57,20 +57,21 @@ export type Receipt = { status: number; reason?: string; apnsId?: string }
 export type Sender = (config: PushConfig, delivery: Delivery) => Promise<Receipt>
 
 export function createProvider(open: (url: string) => ClientHttp2Session = connect) {
-  const tokens = new Map<string, { value: string; until: number }>()
+  const tokens = new Map<string, { value: string; until: number; revision: string }>()
   const connections = new Map<string, ClientHttp2Session>()
 
   async function authorization(config: PushConfig) {
     const previous = tokens.get(config.appId)
     const now = Math.floor(Date.now() / 1000)
-    if (previous && previous.until > now) return previous.value
+    if (previous && previous.revision !== config.revision) reset(config.appId)
+    else if (previous && previous.until > now) return previous.value
     const key = createPrivateKey(unseal(config.secret!, config.appId + ':apns'))
     const value = await new SignJWT({})
       .setProtectedHeader({ alg: 'ES256', kid: config.keyId })
       .setIssuer(config.teamId)
       .setIssuedAt(now)
       .sign(key)
-    tokens.set(config.appId, { value, until: now + 3000 })
+    tokens.set(config.appId, { value, until: now + 3000, revision: config.revision })
     return value
   }
 

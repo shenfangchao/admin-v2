@@ -1,3 +1,4 @@
+import { mediaVersion } from './admin-edit.js'
 import { callsPanel } from './admin-calls.js'
 import { inboxPanel, saveInboxRule, sendInbox } from './admin-inbox.js'
 import type { OnlineRow } from './business/routes/realtime.js'
@@ -46,6 +47,18 @@ const actions: Record<string, string> = {
   'inbox.send': '发送站内通知',
   'inbox.rule': '更新通知模板与开关',
   'profile.create': '创建用户',
+  'direct.editRecord': '编辑会话名称',
+  'media.editRecord': '编辑媒体',
+  'places.editRecord': '编辑地点、笔记、清单或评论',
+  'groups.editRecord': '编辑群组',
+  'rooms.editRecord': '编辑房间',
+  'content.editRecord': '编辑内容或评论',
+  'feeds.editRecord': '编辑动态或评论',
+  'activities.editRecord': '编辑活动或评论',
+  'shop.editRecord': '编辑商品',
+  'games.editRecord': '编辑排行榜',
+  'records.editRecord': '编辑用户记录',
+  'wallet.editRecord': '编辑充值商品',
   'profile.edit': '编辑用户',
   'profile.activate': '恢复用户',
   'profile.suspend': '停用用户',
@@ -304,6 +317,8 @@ function layout(req: FastifyRequest, ctx: Context | null, page: string) {
     sections,
     placePages: ctx?.manager ? placePages : { lists: placePages.lists, notes: placePages.notes },
     membershipVersion,
+    mediaVersion,
+    digest,
     session: req.session,
     csrf: digest('csrf:' + req.cookies.sid),
     features,

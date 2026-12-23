@@ -139,11 +139,12 @@ const date=value=>value.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %>
         <video controls preload="none" width="180" src="/admin/files/<%= ctx.app.id %>/<%= row.id %>"></video>
       <% } %>
     </td><% } %>
-    <td class="identifier"><%= row.id %></td><td><%= row.mime %></td>
+    <td class="identifier"><%= row.id %><% if(row.attributes?.adminLabel){ %><br><%= row.attributes.adminLabel %><% } %></td><td><%= row.mime %></td>
     <td><%= !row.blob.objectKey?'历史数据库':row.blob.objectKey.startsWith('admin-v2/test/')?'测试存储':'阿里云 OSS' %></td><td><%= Math.ceil(row.size/1024) %> KiB</td>
     <td><%= row.shared?'应用共享':'用户私有' %></td><td><%= row._count.avatars %></td>
     <td class="time"><%= date(row.createdAt) %></td>
     <% if(editable){ %><td class="actions">
+        <% if(manager && row.status==='active' && !row.deletedAt){ %><%- include('edit-record',{row,part:''}) %><% } %>
         <% if(editable){ %><a target="_blank" rel="noopener" href="/admin/files/<%= ctx.app.id %>/<%= row.id %>">查看文件 ↗</a><% } %>
         <% if(manager){ %><%- include('delete',{row,message:'仍在使用的媒体无法删除。最后一条引用删除后将清理存储文件。'}) %><% } %>
     </td><% } %>

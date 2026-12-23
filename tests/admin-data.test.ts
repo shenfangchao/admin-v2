@@ -275,6 +275,80 @@ test('后台用户详情、关系、评论、余额和永久删除', async (t) =
   assert.match(await info('places?resource=notes'), /窗边的座位/)
   assert.match(await info('places?resource=reset'), /读书/)
   await post('places', { action: 'createList', ...selection, placeIds: foreign.id, title: '无效地点' }, 422)
+  const edit = (row: { id: string; updatedAt: Date }, resource = '') => ({
+    action: 'editRecord',
+    id: row.id,
+    resource,
+    editVersion: row.updatedAt.toISOString(),
+  })
+  const noteRow = await db.content.findFirstOrThrow({ where: { appId, kind: 'geo_note' } })
+  const noteForm = {
+    ...edit(noteRow, 'notes'),
+    noteVersion: digest(JSON.stringify(['Visited', 'Liked'])),
+    text: '窗边第二排',
+    visitStatus: 'Visited',
+    rating: 'Liked',
+  }
+  await post('places', { ...noteForm, visitStatus: 'Want to try' }, 422)
+  await post('content', { ...noteForm, resource: '' }, 409)
+  await post('places', { ...noteForm, noteVersion: 'old' }, 409)
+  await post('places', noteForm)
+  await post('places', noteForm, 409)
+  assert.match(await info('places?resource=notes'), /窗边第二排/)
+  const listForm = {
+    ...edit(list, 'lists'),
+    title: '午后阅读',
+    visibility: 'private',
+    description: '两人书单',
+  }
+  await post(
+    'places',
+    { ...listForm, changePlaces: 'on', itemVersion: digest(place.id), placeIds: foreign.id },
+    422,
+  )
+  await post('places', listForm)
+  assert.equal(await db.placeListItem.count({ where: { listId: list.id } }), 1)
+  const placeForm = {
+    ...edit(place),
+    name: '街角书屋',
+    city: '杭州',
+    category: '书店',
+    address: '文一路',
+    lat: '30',
+    lng: '120',
+    sortOrder: '2',
+    tags: 'books',
+  }
+  const otherPlace = await db.discoverItem.create({
+    data: { appId: b.id, kind: 'geo_place', title: '其他应用', attributes: {}, tags: [] },
+  })
+  await post('places', { ...placeForm, ...edit(otherPlace) }, 409)
+  const staff = await db.admin.create({
+    data: { email: token() + '@example.test', role: 'MEMBER', passwordHash: admin.passwordHash },
+  })
+  const staffSid = token()
+  await db.membership.create({ data: { appId, adminId: staff.id, role: 'operator', modules: ['places'] } })
+  await db.adminSession.create({
+    data: { appId, adminId: staff.id, hash: digest(staffSid), expiresAt: new Date(Date.now() + 60000) },
+  })
+  const staffHeaders = { ...adminHeaders, cookie: 'sid=' + staffSid }
+  const staffPage = await app.inject({ url: '/admin/manage/places', headers: staffHeaders })
+  assert.equal(staffPage.statusCode, 200)
+  assert.doesNotMatch(staffPage.body, /value="editRecord"/)
+  const deniedEdit = await app.inject({
+    method: 'POST',
+    url: '/admin/manage/places',
+    headers: { ...staffHeaders, 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({ ...form, ...placeForm, csrf: digest('csrf:' + staffSid) }).toString(),
+  })
+  assert.equal(deniedEdit.statusCode, 403)
+  await post('places', placeForm)
+  assert.match(await info('places'), /文一路/)
+  assert.equal(await db.auditLog.count({ where: { appId, action: 'places.editRecord' } }), 3)
+  assert.doesNotMatch(await info('wallet'), /value="editRecord"/)
+  for (const module of ['content', 'feeds', 'activities', 'groups', 'rooms']) {
+    assert.match(await info(module), /value="editRecord"/)
+  }
   const room = await db.room.findFirstOrThrow({ where: { appId } })
   const cover = await db.media.create({
     data: {
@@ -288,6 +362,35 @@ test('后台用户详情、关系、评论、余额和永久删除', async (t) =
   const coverUrl = '/api/v2/media/' + cover.id + '/content'
   await db.media.update({ where: { id: cover.id }, data: { publicUrl: coverUrl } })
   await db.room.update({ where: { id: room.id }, data: { coverUrl } })
+  const editMedia = {
+    ...form,
+    action: 'editRecord',
+    id: cover.id,
+    editVersion: digest(JSON.stringify([cover.hash, null])),
+    adminLabel: '房间封面',
+  }
+  await post('media', editMedia)
+  await post('media', editMedia, 409)
+  assert.match(await info('media?q=' + encodeURIComponent('房间封面')), /编辑媒体/)
+  const replace = new FormData()
+  for (const [k, v] of Object.entries({
+    ...editMedia,
+    confirmReplace: 'on',
+    editVersion: digest(JSON.stringify([cover.hash, '房间封面'])),
+  }))
+    replace.append(k, v)
+  replace.append('file', new Blob([new Uint8Array(Buffer.concat([image, Buffer.of(0)]))]), 'new.png')
+  const replacement = new Request('http://localhost', { method: 'POST', body: replace })
+  const replaced = await app.inject({
+    method: 'POST',
+    url: '/admin/manage/media',
+    headers: { ...adminHeaders, 'content-type': replacement.headers.get('content-type')! },
+    payload: Buffer.from(await replacement.arrayBuffer()),
+  })
+  assert.equal(replaced.statusCode, 303)
+  const currentCover = await db.media.findUniqueOrThrow({ where: { id: cover.id } })
+  assert.notEqual(currentCover.hash, cover.hash)
+  assert.equal(currentCover.publicUrl, coverUrl)
   await post('media', { ...remove, id: cover.id }, 409)
   const event = await db.discoverItem.findFirstOrThrow({ where: { appId, kind: 'activity' } })
   const direct = await db.conversation.findFirstOrThrow({ where: { appId } })

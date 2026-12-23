@@ -23,6 +23,7 @@ export function checkAssets() {
     "delete",
     "related",
     "pictures",
+    "edit-record",
     "places",
     "social",
     "fees",

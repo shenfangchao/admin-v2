@@ -22,7 +22,13 @@ type Form = { Body: Record<string, unknown> }
 export async function buildApp(cfg = settings(), db = new PrismaClient({ datasourceUrl: cfg.databaseUrl })) {
   checkAssets()
   initStorage()
-  const app = Fastify({ genReqId: () => randomUUID(), requestIdHeader: false, bodyLimit: 16384 })
+  const app = Fastify({
+    genReqId: () => randomUUID(),
+    requestIdHeader: false,
+    bodyLimit: 16384,
+    // 生产环境由本机 Nginx 覆写来源地址，避免所有用户共用同一个限流额度。
+    trustProxy: cfg.production ? '127.0.0.1' : false,
+  })
   let cleaning: Promise<void> | undefined
   const cleanup = () => {
     if (!cleaning)
@@ -77,6 +83,7 @@ export async function buildApp(cfg = settings(), db = new PrismaClient({ datasou
   const options = { path: '/admin', httpOnly: true, sameSite: 'strict', secure: cfg.production } as const
 
   const allowedOrigins = new Set([cfg.origin])
+  if (!cfg.production && cfg.host === '0.0.0.0') allowedOrigins.add('http://127.0.0.1:' + cfg.port)
   if (!cfg.production && cfg.host === '127.0.0.1') {
     allowedOrigins.add('http://localhost:' + cfg.port)
   }

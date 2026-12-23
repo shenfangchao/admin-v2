@@ -33,7 +33,9 @@
 <%- include('search',{grid:grid.children.comments}) %>
 <table><thead><tr><th>时间</th><th>作者 / 所属内容</th><th>评论内容</th><% if(manager){ %><th>操作</th><% } %></tr></thead>
 <tbody><% for(const comment of comments){ %><tr><td><%= date(comment.createdAt) %></td><td class="identifier"><%= comment.authorIdRelation.displayName %><br><%= comment.discoverItemIdRelation?.title||comment.contentIdRelation?.title||comment.contentIdRelation?.placeNote?.place.title||'无标题' %></td><td><% if(comment.deletedAt){ %><span class="badge">已隐藏</span><% } %><%= comment.body %></td>
-<% if(manager){ %><td class="actions"><form method="post"><%- include('fields') %><input type="hidden" name="id" value="<%= comment.id %>">
+<% if(manager){ %><td class="actions">
+<% if(!comment.deletedAt){ %><%- include('edit-record',{row:comment,part:'comments'}) %><% } %>
+<form method="post"><%- include('fields') %><input type="hidden" name="id" value="<%= comment.id %>">
 <% if(!comment.deletedAt){ %><button name="action" value="hideComment">隐藏评论</button><% } %></form>
 <%- include('delete',{row:comment,resource:'comments',message:'永久删除评论及全部回复。'+comment.body,grid:grid.children.comments}) %></td><% } %>
 </tr><% } %></tbody></table>
@@ -99,10 +101,20 @@
 <%- include('pictures',{caption:'商品图片'}) %><details><summary>或使用图片地址</summary><label>图片地址<input name="imageUrl"></label></details><label>金币价格<input type="number" name="price" min="1" required></label><% } %>
 <button name="action" value="<%= key==='games'?'board':'goods' %>">创建</button></form></details>
 <% }else if(key==='push'){ %>
-<details><summary>推送配置</summary><form method="post"><%- include('fields') %><p>当前传输方式 · <%= mode %></p>
-<% for(const field of ['bundleId','teamId','keyId']){ %><label><%= field %><input name="<%= field %>" value="<%= config?.[field]||'' %>"></label><% } %>
-<label>APNs 私钥（留空保留原值）<textarea name="privateKey" autocomplete="off"></textarea></label>
-<% for(const [field,label] of Object.entries({enabled:'启用',sandbox:'沙盒',production:'生产'})){ %><label><input type="checkbox" name="<%= field %>" <%= config?.[field]?'checked':'' %>><%= label %></label><% } %>
+<% const ploci = ctx.app.publicId === '45597050' %>
+<details <%= !config ? 'open' : '' %>><summary>APNs 推送配置 · <%= config?.enabled && config.transport===mode && mode!=='off' ? '已启用' : '未启用' %></summary>
+<form method="post" data-apns><%- include('fields') %>
+<p><%= ctx.app.name %> · <%= ctx.app.publicId %> · 传输方式 <%= mode %></p>
+<p>私钥<%= hasPushKey ? '已加密保存。留空沿用原密钥。' : '尚未上传。' %>保存不代表 Apple 已验证，启用后请检查注册设备及推送任务。</p>
+<% if(mode!=='apns'||!canEncryptPush){ %><p role="alert">上传前请配置 PUSH_TRANSPORT=apns 和 PUSH_ENCRYPTION_KEY，再重启本地服务。</p><% } %>
+<label>Bundle ID<input name="bundleId" value="<%= config?.bundleId || (ploci ? 'com.zww.app.cn.com' : '') %>" maxlength="191"></label>
+<label>Team ID<input name="teamId" value="<%= config?.teamId || (ploci ? '989CM2LH2W' : '') %>" maxlength="10"></label>
+<label>Key ID<input name="keyId" value="<%= config?.keyId || '' %>" maxlength="10"></label>
+<label>上传 Apple 推送密钥（.p8）<input type="file" accept=".p8" data-key-file <%= mode!=='apns'||!canEncryptPush?'disabled':'' %>></label>
+<details><summary>或粘贴私钥</summary><label>APNs 私钥<textarea name="privateKey" autocomplete="off" spellcheck="false" maxlength="4096"></textarea></label></details>
+<p role="status" data-key-status></p>
+<% for(const [field,label] of Object.entries({sandbox:'沙盒（开发签名）',production:'生产（TestFlight / App Store）',enabled:'启用推送'})){ %>
+<label><input type="checkbox" name="<%= field %>" <%= (config ? config[field] : field==='sandbox')?'checked':'' %>><%= label %></label><% } %>
 <button name="action" value="push">保存配置</button></form></details>
 <% } %>
 
@@ -172,6 +184,9 @@ const labels=new Map(Object.entries(statusNames))
       <td class="time"><%= date(row.createdAt) %></td>
       <td class="actions">
         <% if(manager){ %>
+        <% if(!row.deletedAt && ['places','activities','feeds','content','groups','rooms','shop','games','records','direct'].includes(key) && (key!=='direct'||row.type==='direct') && !row.recordType?.startsWith('mine-party-')){ %>
+          <%- include('edit-record',{row,part:''}) %>
+        <% } %>
         <% if(['activities','rooms','direct','bottles','groups'].includes(key)){for(const [resource,label] of Object.entries(related[key])){ %>
           <a href="?resource=<%= resource %>&amp;parentId=<%= row.id %>"><%= label %></a>
         <% }} %>

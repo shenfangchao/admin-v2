@@ -38,6 +38,7 @@ const warnings={blocked:'解除拉黑后不会自动恢复关注。',orders:'永
       <tr><td><%= ['members','reservations','participants'].includes(resource)?states[row.name]||row.name:row.name %></td><% if(!relation){ %><td><%= target %></td><% } %>
         <td class="time"><%= row.time.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %></td>
         <td class="actions">
+        <% if(key==='wallet' && resource==='products' && !row.deletedAt){ %><%- include('edit-record',{row,part:resource}) %><% } %>
         <% if(resource==='notes'){ %><details><summary>新增评论</summary>
           <form method="post">
             <%- include('fields') %>

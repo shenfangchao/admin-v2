@@ -948,3 +948,7 @@ dialog:has(table) {
 }
 .call-summary strong { display: block; margin-top: 8px; font-size: 20px; color: #253b58; }
 .call-policy { max-width: 620px; margin: 24px 0; }
+
+.actions button.record-editor { font-weight: 600; }
+dialog.record-editor fieldset:disabled { display: none; }
+dialog.record-editor textarea { resize: vertical; }

@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { SignedDataVerifier, Type } from '@apple/app-store-server-library'
 import { subscribe, type Change } from '../src/business/services/realtime-events.js'
 import { notificationViews } from '../src/business/services/notification-view.js'
@@ -33,6 +34,8 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     publicId = token().slice(0, 16),
     password = token()
   const rules: Record<string, string> = {
+    policy: 'on',
+    moderation: 'on',
     wallet: 'on',
     shop: 'on',
     places: 'all',
@@ -62,8 +65,12 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     },
   })
   const headers = { 'x-app-key': key, 'x-app-id': publicId }
+  // 每个测试账号使用独立客户端地址，避免把多端流量算在同一台设备上。
+  const clients = new Map<string, string>()
   async function api(access: string, path: string, payload?: object, status?: number, method?: string) {
+    if (!clients.has(access)) clients.set(access, '192.0.2.' + (clients.size + 1))
     const res = await app.inject({
+      remoteAddress: clients.get(access),
       method: method || (payload ? 'POST' : 'GET'),
       url: '/api/v2/' + path,
       payload,
@@ -84,11 +91,22 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     b = await register('Bella'),
     c = await register('Chris')
   const send = (path: string, body?: object, status?: number) => api(a.access, path, body, status)
+  const document = { appId, locale: 'en', userAgreement: 'Terms', privacyPolicy: 'Privacy' }
+  await db.legalDocument.create({ data: { ...document, revision: 1 } })
+  assert.equal((await send('legal-documents?locale=en')).needsAcceptance, true)
+  await send('legal-documents/accept', { locale: 'en', revision: 1 })
+  assert.equal((await send('legal-documents?locale=en')).needsAcceptance, false)
+  await db.legalDocument.create({ data: { ...document, revision: 2 } })
+  assert.equal((await send('legal-documents?locale=en')).needsAcceptance, true)
+  await send('legal-documents/accept', { locale: 'en', revision: 1 }, 409)
+  await api('', 'feedback', { content: 'Privacy question' }, 201)
   const place = await db.discoverItem.create({
-    data: { appId, title: '公园', kind: 'geo_place', latitude: 31, longitude: 121, tags: [], attributes: {} },
+    data: { appId, title: '公园', section: 'Shanghai', kind: 'geo_place', latitude: 31, longitude: 121, tags: [], attributes: {} },
   })
   assert.equal((await send('places')).list[0].placeId, place.id)
   const note = await send('notes', { placeId: place.id, status: 'Visited', text: '今天去了公园' })
+  assert.equal((await send('notes?city=Shanghai')).list[0].noteId, note.noteId)
+  assert.equal((await send('notes?city=London')).list.length, 0)
   const list = { title: '周末', placeIds: [place.id], visibility: 'private', requestId: token() }
   const initialList = await send('lists', list)
   for (const peer of [b, c]) {
@@ -376,6 +394,25 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     schemaVersion: '1',
     schema: JSON.stringify({ type: 'object', required: ['day'] }),
   })
+  process.env.PUSH_TRANSPORT = 'apns'
+  const keyPair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const pem = keyPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+  const setup = { action: 'push', sandbox: 'on', bundleId: 'test.local', teamId: 'AB12345678', keyId: 'CD12345678' }
+  try {
+    await post('push', { ...setup, enabled: 'on' }, 422)
+    await post('push', { ...setup, privateKey: pem })
+    const saved = await db.pushConfig.findUniqueOrThrow({ where: { appId } })
+    assert.ok(saved.secret && !saved.secret.includes('PRIVATE KEY'))
+    await post('push', { ...setup, enabled: 'on', keyId: 'ZY12345678' }, 422)
+    await post('push', { ...setup, enabled: 'on' })
+    const page = await app.inject({ url: '/admin/manage/push', headers: adminHeaders })
+    assert.equal(page.statusCode, 200)
+    assert.match(page.body, /data-key-file/)
+    assert.ok(!page.body.includes(saved.secret) && !page.body.includes(pem))
+    assert.equal((await db.pushConfig.findUniqueOrThrow({ where: { appId } })).secret, saved.secret)
+  } finally {
+    process.env.PUSH_TRANSPORT = 'mock'
+  }
   await post('push', { action: 'push', sandbox: 'on', enabled: 'on', bundleId: 'test.local' })
   await api(b.access, 'push/devices/register', {
     deviceToken: 'ab'.repeat(32),

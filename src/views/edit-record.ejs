@@ -1,0 +1,102 @@
+<%
+const editType=part||key
+const titles={direct:'会话名称',places:'地点',lists:'清单',notes:'笔记',comments:'评论',media:'媒体',groups:'群组',rooms:'房间',content:'内容',feeds:'动态',activities:'活动',records:'用户记录',shop:'商品',games:'排行榜',products:'充值商品'}
+const galleryEdit=['places','notes','content','activities','feeds'].includes(editType)
+const coverEdit=['lists','rooms','groups','shop'].includes(editType)
+const version=editType==='media'?mediaVersion(row):row.updatedAt.toISOString()
+const localTime=t=>t?new Date(t.getTime()+28800000).toISOString().slice(0,16):''
+%>
+<details class="record-editor"><summary>编辑<%= titles[editType] %></summary>
+  <form method="post" <% if(galleryEdit||coverEdit||editType==='media'){ %>enctype="multipart/form-data"<% } %>>
+    <%- include('fields') %>
+    <input type="hidden" name="id" value="<%= row.id %>">
+    <input type="hidden" name="resource" value="<%= part %>">
+    <input type="hidden" name="editVersion" value="<%= version %>">
+    <% if(editType==='direct'){ %>
+      <label>会话名称<input name="title" value="<%= row.title %>" maxlength="255"></label>
+      <p>仅修改会话名称，保留参与者和历史消息。</p>
+    <% }else if(editType==='media'){ %>
+      <p><%= row.id %> · <%= row.mime %></p>
+      <label>后台备注<input name="adminLabel" value="<%= row.attributes?.adminLabel||'' %>" maxlength="120"></label>
+      <% if(row.shared&&!row.ownerId){ %>
+        <label>替换共享文件（可选）<input type="file" name="file" accept="<%= row.mime %>"></label>
+        <p>文件格式须一致，最大 8 MiB。保留原媒体编号和地址，所有引用处都会更新。</p>
+        <label><input type="checkbox" name="confirmReplace">确认替换所有引用处的文件</label>
+      <% }else{ %><p>用户私有文件仅支持修改后台备注。</p><% } %>
+    <% }else if(editType==='places'){ %>
+      <label>地点名称<input name="name" required maxlength="255" value="<%= row.title %>"></label>
+      <div class="pair">
+        <label>城市<input name="city" required value="<%= row.section %>"></label>
+        <label>分类<input name="category" required value="<%= row.subtitle %>"></label>
+        <label>区域<input name="area" value="<%= row.locationName %>"></label>
+        <label>展示标签<input name="tag" maxlength="64" value="<%= row.attributes?.tag %>"></label>
+      </div>
+      <label>地址<input name="address" required value="<%= row.locationAddress %>"></label>
+      <div class="pair">
+        <label>纬度<input name="lat" type="number" step="any" min="-90" max="90" required value="<%= row.latitude %>"></label>
+        <label>经度<input name="lng" type="number" step="any" min="-180" max="180" required value="<%= row.longitude %>"></label>
+      </div>
+      <label>地点介绍<textarea name="description" rows="4" maxlength="5000"><%= row.description %></textarea></label>
+      <label>营业时间<input name="hours" value="<%= row.scheduleLabel %>"></label>
+      <label>官网<input type="url" name="website" value="<%= row.attributes?.website %>"></label>
+      <label><input type="checkbox" name="starter" <%= row.attributes?.starter?'checked':'' %>>用于注册选点</label>
+    <% }else if(editType==='lists'){
+      const selected=row.items.map(x=>x.place.id)
+    %>
+      <label>清单名称<input name="title" required maxlength="100" value="<%= row.title %>"></label>
+      <label>描述<textarea name="description" rows="4" maxlength="500"><%= row.description %></textarea></label>
+      <label>可见范围<select name="visibility"><option value="private">私密</option><option value="public" <%= row.visibility==='public'?'selected':'' %>>公开</option></select></label>
+      <input type="hidden" name="itemVersion" value="<%= digest(selected.join(',')) %>">
+      <label><input type="checkbox" name="changePlaces">同时修改清单地点</label>
+      <fieldset disabled data-list-items>
+        <%- include('place-options',{field:'placeIds',selected,panel:{places:[...row.items.map(i=>i.place),...panel.places.filter(p=>!selected.includes(p.id))]}}) %>
+      </fieldset>
+    <% }else if(editType==='notes'||editType==='comments'){ %>
+      <% if(editType==='notes'){ %>
+        <input type="hidden" name="noteVersion" value="<%= digest(JSON.stringify([row.placeNote.visitStatus,row.placeNote.rating])) %>">
+        <p><%= row.placeNote.place.title %> · <%= row.authorIdRelation.displayName %></p>
+        <div class="pair">
+          <label>到访状态<select name="visitStatus"><option value="Visited">已到访</option><option value="Want to try" <%= row.placeNote.visitStatus==='Want to try'?'selected':'' %>>想去</option></select></label>
+          <label>笔记评价<select name="rating"><option value="">未评价</option>
+            <% for(const [k,label] of Object.entries(ratings)){ %><option value="<%= k %>" <%= row.placeNote.rating===k?'selected':'' %>><%= label %></option><% } %>
+          </select></label>
+        </div>
+      <% } %>
+      <label>正文<textarea name="text" rows="6" required maxlength="2000"><%= row.body %></textarea></label>
+    <% }else if(['activities','feeds','content','records'].includes(editType)){ %>
+      <label>标题<input name="title" value="<%= row.title %>" maxlength="255" <%= editType==='content'?'':'required' %>></label>
+      <% if(editType==='records'){ %>
+        <label>记录内容（JSON 对象）<textarea name="payload" rows="8" required maxlength="8000"><%= JSON.stringify(row.payload,null,2) %></textarea></label>
+      <% }else{ %>
+        <% if(editType!=='content'){ %><label>分类<input name="section" value="<%= row.section %>"></label><% } %>
+        <label>正文<textarea name="text" rows="5" maxlength="10000"><%= editType==='content'?row.body:row.description %></textarea></label>
+        <% if(editType==='activities'){ %>
+          <label>开始时间（北京时间）<input type="datetime-local" name="startAt" value="<%= localTime(row.startAt) %>"></label>
+          <label>结束时间（北京时间）<input type="datetime-local" name="endAt" value="<%= localTime(row.endAt) %>"></label>
+        <% } %>
+      <% } %>
+    <% }else{ %>
+      <label>名称<input name="name" value="<%= row.name %>" required maxlength="<%= editType==='groups'?60:100 %>"></label>
+      <% if(editType==='groups'){ %><label>群组颜色<input name="color" type="color" value="<%= row.color %>"></label>
+      <% }else if(editType==='rooms'){ %>
+        <label>话题<input name="topic" maxlength="100" value="<%= row.topic %>"></label>
+        <label>介绍<textarea name="description" rows="4"><%= row.description %></textarea></label>
+      <% }else if(editType==='shop'){ %><label>金币价格<input name="price" type="number" min="1" value="<%= row.price %>" required></label>
+      <% }else if(editType==='products'){ %>
+        <p><%= row.productId %> · 发放 <%= row.grantAmount %> 金币（固定）</p>
+        <label>价格（<%= row.priceCurrency %>）<input type="number" step="0.01" min="0.01" name="price" required value="<%= row.price %>"></label>
+        <label><input type="checkbox" name="enabled" <%= row.active?'checked':'' %>>上架</label>
+      <% } %>
+    <% } %>
+    <% if(['places','content','feeds','activities'].includes(editType)){ %>
+      <label>标签（逗号分隔）<input name="tags" value="<%= Array.isArray(row.tags)?row.tags.join(', '):'' %>"></label>
+    <% } %>
+    <% if(['places','shop','games'].includes(editType)){ %>
+      <label>排序<input type="number" name="sortOrder" min="0" required value="<%= row.sortOrder??0 %>"></label>
+    <% } %>
+    <% if(ctx.enabled.includes('media')&&(galleryEdit||coverEdit)){ %>
+      <%- include('pictures',{caption:galleryEdit?'替换全部附件（不选择则保留原附件）':'替换图片（不选择则保留原图）',many:galleryEdit,video:['notes','content'].includes(editType)}) %>
+    <% } %>
+    <button class="primary" name="action" value="editRecord">保存修改</button>
+  </form>
+</details>

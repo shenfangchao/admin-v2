@@ -15,6 +15,7 @@ import { placeInput } from './routes/places.js'
 import { parseRule, checkPlaces } from './routes/place-actions.js'
 import { feeItems } from './services/business-fees.js'
 import { validLeaderboardKey } from './services/leaderboard-definitions.js'
+import { templates } from './services/push-events.js'
 import { seal, transport, validateKey } from './services/apns.js'
 
 export const businessSections: Record<string, string> = {
@@ -34,7 +35,7 @@ export const businessSections: Record<string, string> = {
   content: '内容管理',
   records: '记录与预算',
   bottles: '漂流瓶',
-  push: '推送任务',
+  push: '推送任务与 APNs 配置',
   realtime: '实时消息',
 }
 const catalogs = { rooms: 'room', feeds: 'discover', content: 'video' } as const
@@ -87,6 +88,7 @@ export async function businessData(db: Tx, appId: string, key: string, grid: Gri
       select: {
         id: true,
         body: true,
+        updatedAt: true,
         createdAt: true,
         deletedAt: true,
         authorIdRelation: { select: { displayName: true } },
@@ -519,10 +521,13 @@ export async function businessData(db: Tx, appId: string, key: string, grid: Gri
         ...extras,
         rows,
         mode: transport(),
+        hasPushKey: Boolean(await db.pushConfig.count({ where: { appId, secret: { not: null } } })),
+        canEncryptPush: Buffer.from(process.env.PUSH_ENCRYPTION_KEY ?? '', 'base64').length === 32,
         config: await db.pushConfig.findUnique({
           where: { appId },
           select: {
             enabled: true,
+            transport: true,
             bundleId: true,
             keyId: true,
             teamId: true,
@@ -788,12 +793,21 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
       keyId = textField(body.keyId, 10, true)
     let secret = old?.secret ?? null
     if (body.privateKey) {
+      if (mode !== 'apns') throw new FormError(422, '请先配置 APNs 传输通道')
       const privateKey = textField(body.privateKey, 4096)
       validateKey(privateKey)
       secret = seal(privateKey, appId + ':apns')
     }
-    if (enabled && mode === 'apns' && (!secret || !teamId || !keyId))
-      throw new FormError(422, '缺少 APNs 配置')
+    if (mode === 'apns' && secret && !body.privateKey && (old?.teamId !== teamId || old?.keyId !== keyId))
+      throw new FormError(422, '更换 Team ID 或 Key ID 时请重新上传对应私钥')
+    if (mode === 'apns' && (enabled || body.privateKey)) {
+      if (!secret || !/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Z0-9]{10}$/.test(keyId))
+        throw new FormError(422, '请上传 .p8 并填写正确的 Team ID 和 Key ID')
+      if (!/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$/.test(bundleId))
+        throw new FormError(422, 'Bundle ID 格式无效')
+      if (enabled && body.sandbox !== 'on' && body.production !== 'on')
+        throw new FormError(422, '请至少选择一个推送环境')
+    }
     const data = {
       enabled,
       transport: mode,
@@ -805,7 +819,8 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
       production: body.production === 'on',
       revision: randomUUID(),
     }
-    await tx.pushConfig.upsert({ where: { appId }, create: { appId, ...data, events: {} }, update: data })
+    const events = mode === 'apns' ? { selected: Object.keys(templates) } : {}
+    await tx.pushConfig.upsert({ where: { appId }, create: { appId, ...data, events }, update: data })
   } else if (action === 'toggle' && id) {
     const where = { appId, id }
     let count = 0

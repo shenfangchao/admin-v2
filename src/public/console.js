@@ -366,3 +366,72 @@ if (inboxCompose) {
   fields.targetType.onchange = updateInboxFields
   updateInboxFields()
 }
+
+// 沿用现有表单鉴权，私钥只在提交时送入加密保存接口。
+for (const form of document.querySelectorAll('form[data-apns]')) {
+  const picker = form.querySelector('[data-key-file]')
+  const status = form.querySelector('[data-key-status]')
+  const button = form.querySelector('button[name="action"]')
+  const key = form.elements.privateKey
+  if (!window.isSecureContext) {
+    picker.disabled = key.disabled = true
+    status.textContent = '请使用 HTTPS 或本机 127.0.0.1 地址上传私钥。'
+    continue
+  }
+  let selected = ''
+  form.closest('dialog')?.addEventListener('close', () => {
+    selected = ''
+    form.reset()
+    key.disabled = button.disabled = false
+    status.textContent = ''
+  })
+  picker.addEventListener('change', async () => {
+    selected = ''
+    key.value = ''
+    const file = picker.files[0]
+    key.disabled = Boolean(file)
+    button.disabled = Boolean(file)
+    status.textContent = ''
+    if (!file) return
+    try {
+      if (!/\.p8$/i.test(file.name) || file.size > 4096) throw Error()
+      const text = (await file.text()).trim()
+      if (picker.files[0] !== file) return
+      if (!/^-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----$/.test(text)) throw Error()
+      const id = /^AuthKey_([A-Z0-9]{10})\.p8$/i.exec(file.name)?.[1]
+      if (id) form.elements.keyId.value = id.toUpperCase()
+      selected = text
+      status.textContent = '已读取文件，请核对 Key ID 后保存。'
+      button.disabled = false
+    } catch {
+      if (picker.files[0] !== file) return
+      status.textContent = '文件无效，请重新选择 Apple 下载的 .p8 文件。'
+      picker.value = ''
+      key.disabled = false
+      button.disabled = false
+    }
+  })
+  form.addEventListener('formdata', event => {
+    if (selected) event.formData.set('privateKey', selected)
+  })
+}
+
+for (const form of document.querySelectorAll('.record-editor form')) {
+  const toggle = form.elements.changePlaces
+  if (toggle) {
+    toggle.onchange = () => {
+      form.querySelector('[data-list-items]').disabled = !toggle.checked
+    }
+    // 多地点合并为一个字段，避免长清单超出上传表单字段数限制。
+    form.addEventListener('formdata', event => {
+      if (!toggle.checked) return
+      const data = event.formData
+      data.set('selectedPlaces', data.getAll('placeIds').join(','))
+      data.delete('placeIds')
+    })
+  }
+  const visit = form.elements.visitStatus
+  if (visit) visit.onchange = () => {
+    if (visit.value !== 'Visited') form.elements.rating.value = ''
+  }
+}
