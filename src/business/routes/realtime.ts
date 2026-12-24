@@ -7,7 +7,7 @@ import { unreadCounts } from '../services/realtime-unread.js'
 import { prisma } from '../lib/prisma.js'
 import { AppError, badRequest, forbidden } from '../lib/errors.js'
 import { jsonObject } from '../lib/http.js'
-import { audience, channels, subscribe, type Change, type Channel } from '../services/realtime-events.js'
+import { audience, channels, channelFeature, subscribe, type Change, type Channel } from '../services/realtime-events.js'
 
 const key = 'realtime'
 const path = '/api/v2/realtime'
@@ -22,18 +22,12 @@ type Client = Identity & {
 }
 
 async function settings(appId: string): Promise<Rule> {
-  const enabled = await prisma.appFeature.findMany({ where: { appId, enabled: true } })
+  const enabled = await prisma.appFeature.findMany({ where: { appId, enabled: true, app: { active: true } } })
   const row = enabled.find((row) => row.key === key)
   return {
-    enabled: !!row,
+    enabled: !!row && enabled.some((item) => item.key === 'profile'),
     unread: jsonObject(row?.config).value === 'on',
-    channels: channels.filter((channel) =>
-      enabled.some(
-        (f) =>
-          f.key === ({ friends: 'social', notifications: 'profile' } as Record<string, string>)[channel] ||
-          f.key === channel,
-      ),
-    ),
+    channels: channels.filter((channel) => enabled.some((item) => item.key === channelFeature(channel))),
   }
 }
 
@@ -157,7 +151,7 @@ export function installRealtime(app: FastifyInstance) {
     async (request, reply) => {
       const { appId, userId } = await requireRealtime(request)
       reply.header('Cache-Control', 'no-store')
-      return { data: await unreadCounts(appId, userId), meta: {} }
+      return { data: await unreadCounts(appId, userId, request.tenant.features), meta: {} }
     },
   )
 

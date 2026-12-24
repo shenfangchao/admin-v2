@@ -42,6 +42,8 @@ const title=page==='module'?ctx.adminNav.find(n=>n.key===(isLogin?'loginMethods'
       <% } %></select></label>
     </div>
     <h2 class="section">功能开关</h2>
+    <p>录音需要用户资料与音视频上传。好友私信依赖双方已互关，漂流瓶会话另按漂流瓶规则处理。</p>
+    <p>赠礼需要对应的聊天模块、钱包与允许购买的商城。游戏开房需要游戏、对应积分榜和允许用户创建的语聊房。</p>
     <p>发布后立即更新导航与客户端配置。关闭后保留已有规则和历史数据。</p>
     <%- include('options',{checked:enabled,fieldName:'features'}) %>
     <button class="primary">发布配置</button>
@@ -96,6 +98,7 @@ const title=page==='module'?ctx.adminNav.find(n=>n.key===(isLogin?'loginMethods'
       </label>
       <% if(editable){ %><button class="primary">发布规则</button><% } %>
     </form>
+    <% if(optionForm){ %><%- include('module-options') %><% } %>
   </section>
 <% } %>
 <% if(page==='members'){ %>

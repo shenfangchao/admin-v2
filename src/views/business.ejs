@@ -1,3 +1,22 @@
+<% if (key === 'rooms' && manager) { %>
+<details><summary>实时语音与练习房</summary>
+<form method="post"><%- include('fields') %>
+<input type="hidden" name="runtimeVersion" value="<%= roomRuntime.version %>">
+<label>练习房入口
+<select name="practice">
+<% for (const [value, label] of Object.entries({empty:'仅没有可加入的真人房时显示',always:'始终显示',off:'关闭入口'})) { %>
+<option value="<%= value %>" <%= roomRuntime.practice===value?'selected':'' %>><%= label %></option>
+<% } %>
+</select></label>
+<p>适用于所有用户。客户端刷新房间列表后生效，已开始的练习可继续。练习房须标明模拟成员和预录语音。</p>
+<label><input type="checkbox" name="rtcEnabled" <%= roomRuntime.rtcEnabled?'checked':'' %>>开启真实语音凭证签发</label>
+<p>共享声网凭证<%= rtcReady?'已配置':'未配置' %>。关闭签发会影响在房用户续期。</p>
+<% if (!roomRuntime.rtcEnabled) { %>
+<label><input type="checkbox" name="confirmCoHost">已在声网控制台开启联合主持人鉴权（Co-host token authentication）</label>
+<% } %>
+<button name="action" value="roomRuntime">保存语聊配置</button>
+</form></details>
+<% } %>
 <% if(manager&&['rooms','content','feeds'].includes(key)){ %>
 <details><summary>话题与标签目录</summary>
 <form method="post"><%- include('fields') %>
@@ -98,17 +117,16 @@
 <label>标识<input name="code" required></label><label>名称<input name="name" required></label>
 <% if(key==='games'){ %><select name="source"><option value="score">游戏分数</option><option value="wallet">金币余额</option></select>
 <% }else{ %><select name="type"><option value="avatar_frame">头像框</option><option value="direct_gift">私信礼物</option><option value="room_gift">房间礼物</option></select>
-<%- include('pictures',{caption:'商品图片'}) %><details><summary>或使用图片地址</summary><label>图片地址<input name="imageUrl"></label></details><label>金币价格<input type="number" name="price" min="1" required></label><% } %>
+<%- include('pictures',{caption:'商品图片'}) %><details><summary>或使用图片地址</summary><label>图片地址<input name="imageUrl"></label></details><%- include('frame-pricing', { product: null }) %><% } %>
 <button name="action" value="<%= key==='games'?'board':'goods' %>">创建</button></form></details>
 <% }else if(key==='push'){ %>
-<% const ploci = ctx.app.publicId === '45597050' %>
 <details <%= !config ? 'open' : '' %>><summary>APNs 推送配置 · <%= config?.enabled && config.transport===mode && mode!=='off' ? '已启用' : '未启用' %></summary>
 <form method="post" data-apns><%- include('fields') %>
 <p><%= ctx.app.name %> · <%= ctx.app.publicId %> · 传输方式 <%= mode %></p>
 <p>私钥<%= hasPushKey ? '已加密保存。留空沿用原密钥。' : '尚未上传。' %>保存不代表 Apple 已验证，启用后请检查注册设备及推送任务。</p>
 <% if(mode!=='apns'||!canEncryptPush){ %><p role="alert">上传前请配置 PUSH_TRANSPORT=apns 和 PUSH_ENCRYPTION_KEY，再重启本地服务。</p><% } %>
-<label>Bundle ID<input name="bundleId" value="<%= config?.bundleId || (ploci ? 'com.zww.app.cn.com' : '') %>" maxlength="191"></label>
-<label>Team ID<input name="teamId" value="<%= config?.teamId || (ploci ? '989CM2LH2W' : '') %>" maxlength="10"></label>
+<label>Bundle ID<input name="bundleId" value="<%= config?.bundleId ?? pushDefaults.bundleId ?? '' %>" maxlength="191"></label>
+<label>Team ID<input name="teamId" value="<%= config?.teamId ?? pushDefaults.teamId ?? '' %>" maxlength="10"></label>
 <label>Key ID<input name="keyId" value="<%= config?.keyId || '' %>" maxlength="10"></label>
 <label>上传 Apple 推送密钥（.p8）<input type="file" accept=".p8" data-key-file <%= mode!=='apns'||!canEncryptPush?'disabled':'' %>></label>
 <details><summary>或粘贴私钥</summary><label>APNs 私钥<textarea name="privateKey" autocomplete="off" spellcheck="false" maxlength="4096"></textarea></label></details>
@@ -123,9 +141,12 @@
 <details><summary>订单记录</summary>
 
 <%- include('search',{grid:grid.children.orders}) %>
-<table><thead><tr><th>订单编号</th><th>商品编号</th><th>状态或商品名称</th><th>时间</th></tr></thead>
+<table><thead><tr><th>订单编号</th><th>商品编号</th><th>状态或商品名称</th><% if(key==='shop'){ %><th>成交价</th><th>有效期</th><% } %><th>时间</th></tr></thead>
 <tbody><% for(const order of orders){ %><tr>
-<td><%= order.transactionId||order.id %></td><td><%= order.productId %></td><td><%= order.status||order.productName %></td><td><%= date(order.updatedAt||order.createdAt) %></td>
+<td><%= order.transactionId||order.id %></td><td><%= order.productId %></td><td><%= order.status||order.productName %></td>
+<% if(key==='shop'){ %><td><%= order.amount %> <%= order.currency %></td>
+<td><%= order.durationSeconds ? order.durationSeconds / 86400 + ' 天' : order.productType==='avatar_frame' ? '永久' : '—' %></td><% } %>
+<td><%= date(order.updatedAt||order.createdAt) %></td>
 </tr><% } %></tbody></table>
 <%- include('pager',{grid:grid.children.orders}) %>
 </details>
@@ -152,6 +173,11 @@ const columns={
 }[key]
 function display(row,field){
  if(userFields.includes(field))return userName(row[field])
+ if(key==='shop' && field==='price' && row.type==='avatar_frame'){
+   const terms=row.attributes?.shopPricing?.terms
+   if(terms?.length)return terms.map(t=>t.durationSeconds/86400+' 天 · '+t.price).join(' / ')
+   if(!row.durationSeconds && Number(row.price)===0)return '免费永久'
+ }
  if(field==='participants')return row.conversationMemberByConversationId.map(m=>m.userIdRelation.displayName).join(' ↔ ')||'暂无成员'
  if(field==='memberCount')return row.members.length
  return row[field] instanceof Date?date(row[field]):row[field]??'—'

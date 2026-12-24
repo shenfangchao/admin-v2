@@ -1,3 +1,4 @@
+import { ratings } from '../../module-options.js'
 import { addToList, readableLists, removePlace } from './place-lists.js'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -5,11 +6,10 @@ import { prisma } from '../lib/prisma.js'
 import { badRequest, notFound } from '../lib/errors.js'
 import { jsonObject, pageMeta } from '../lib/http.js'
 import { blockedUserIds, hasUserBlock } from '../services/user-blocks.js'
-import { lockActiveUsers, socialPagination, socialTransaction } from '../services/social-common.js'
+import { profileFilter, lockActiveUsers, socialPagination, socialTransaction } from '../services/social-common.js'
 import { placeFilter, placeGallery, presentPlace } from './places.js'
 
 type Query = Record<string, string | undefined>
-const ratings = ['Disliked', 'Okay', 'Liked', 'Favorite']
 const stateFields = { saved: true, visited: true, rating: true, isPublic: true }
 
 export default async function placeRelations(app: FastifyInstance) {
@@ -61,7 +61,7 @@ export default async function placeRelations(app: FastifyInstance) {
           if (!next.visited) next.rating = null
         } else if (action === 'rating') {
           const rating = body.rating
-          if (rating !== null && (typeof rating !== 'string' || !ratings.includes(rating)))
+          if (rating !== null && (typeof rating !== 'string' || !request.tenant.options.ratings.includes(rating)))
             badRequest('无效的地点评价')
           if (rating && !next.visited) badRequest('请先标记到访')
           next.rating = rating
@@ -119,6 +119,7 @@ export default async function placeRelations(app: FastifyInstance) {
         })
         if (!user || (await hasUserBlock(appId, viewer, userId))) notFound('用户不存在')
         where.isPublic = true
+        where.user = profileFilter(appId, viewer, request.tenant.rules.places)
       }
       if (path === '/places/saved') where.saved = true
       if (path === '/places/visited') where.visited = true
@@ -136,7 +137,7 @@ export default async function placeRelations(app: FastifyInstance) {
       const ids = rows.flatMap((row) => (row.listId ? [row.listId] : []))
       const accessible = ids.length
         ? await prisma.placeList.findMany({
-            where: { ...readableLists(appId, viewer, await blockedUserIds(appId, viewer)), id: { in: ids } },
+            where: { ...readableLists(appId, viewer, await blockedUserIds(appId, viewer), request.tenant.rules.places), id: { in: ids } },
             select: { id: true },
           })
         : []
@@ -172,7 +173,10 @@ export default async function placeRelations(app: FastifyInstance) {
       placeNote: { appId, placeId },
     }
     const filter = request.query.filter
-    const where: Prisma.UserWhereInput = { appId, status: 'active', deletedAt: null, id: { notIn: blocked } }
+    const where: Prisma.UserWhereInput = {
+      appId, status: 'active', deletedAt: null, id: { notIn: blocked },
+      AND: [profileFilter(appId, viewer, request.tenant.rules.profile), profileFilter(appId, viewer, request.tenant.rules.places)],
+    }
     if (filter === 'saved') where.placeRelations = { some: { ...relation, saved: true } }
     else if (filter === 'shared') where.contentByAuthorId = { some: notes }
     else if (filter === 'visited') {

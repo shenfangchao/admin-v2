@@ -151,6 +151,50 @@ test('第四阶段跨应用账号、引导、共享媒体、协议、工单与�
   assert.equal((await api('reports', 'GET', undefined, u.accessToken))[0].status, 'resolved')
   await api('feedback', 'POST', { content: '反馈' }, u.accessToken, 201)
   await api('feedback', 'POST', { content: 'anonymous' }, '', 401)
+  await t.test('按应用配置客服及举报，合并分页历史只对提交人可见', async () => {
+    const topics = ['Account', 'Purchase', 'Something else']
+    const reasons = ['Harassment', 'Objectionable content', 'Hate or threats', 'Spam or impersonation', 'Underage user']
+    const settings = {
+      action: 'supportOptions', topics: topics.join('\n'), reasons: reasons.join('\n'),
+      optionsVersion: 'new', userOnly: 'on', detailLimit: '500',
+    }
+    await post('moderation', { ...settings, topics: 'Account\nAccount' }, 422)
+    await post('moderation', settings)
+    await post('moderation', settings, 409)
+    const options = await api('reports/options', 'GET', undefined, u.accessToken)
+    assert.deepEqual(options.topics, topics)
+    assert.deepEqual(options.reasons, reasons)
+    assert.equal(options.userOnly, true)
+    assert.equal((await api('reports/options', 'GET', undefined, other.accessToken, 200, b)).userOnly, false)
+    await api('reports/history', 'GET', undefined, '', 401)
+    await api('reports/history?page=1.5', 'GET', undefined, u.accessToken, 422)
+    await api('feedback', 'POST', { content: 'missing topic' }, u.accessToken, 422)
+    await api('feedback', 'POST', { topic: 'unknown' }, u.accessToken, 422)
+    await api('feedback', 'POST', { topic: 'Account', content: '🌟'.repeat(251) }, u.accessToken, 422)
+    for (const topic of topics)
+      await api('feedback', 'POST', { topic, contact: 'private' }, u.accessToken, 201)
+    const report = { targetType: 'user', targetId: phone.user.id, reason: 'Harassment' }
+    await api('reports', 'POST', { ...report, reason: 'other' }, u.accessToken, 422)
+    await api('reports', 'POST', { ...report, targetType: 'room' }, u.accessToken, 422)
+    await api('reports', 'POST', { ...report, targetId: u.user.id }, u.accessToken, 404)
+    for (const reason of reasons)
+      await api('reports', 'POST', { ...report, reason, detail: '🌟'.repeat(250) }, u.accessToken, 201)
+    const history = await api('reports/history', 'GET', undefined, u.accessToken)
+    assert.equal(history.length, 10)
+    assert.equal(history.find((item: any) => item.id === ticket.id).result, '已核实')
+    assert.equal(history.find((item: any) => item.topic === 'Purchase').detail, '')
+    assert.ok(history.every((item: any) => !('contact' in item) && !('reporterId' in item)))
+    assert.equal((await api('reports', 'GET', undefined, u.accessToken)).length, 6)
+    assert.deepEqual(await api('reports/history', 'GET', undefined, phone.accessToken), [])
+    const page = await app.inject({
+      url: '/api/v2/reports/history?page=2&pageSize=3',
+      headers: { ...a.headers, authorization: 'Bearer ' + u.accessToken },
+    })
+    assert.equal(page.json().meta.total, 10)
+    assert.equal(page.json().meta.totalPages, 4)
+    assert.deepEqual(page.json().data, history.slice(3, 6))
+    await api('reports', 'POST', { ...report, targetId: u.user.id }, phone.accessToken, 201)
+  })
   async function upload(access: string, bytes: Buffer = image) {
     const f = new FormData()
     if (!access)
@@ -199,6 +243,10 @@ test('第四阶段跨应用账号、引导、共享媒体、协议、工单与�
   await api('users/me', 'DELETE', { confirm: true }, u.accessToken)
   await api('users/me', 'GET', undefined, u.accessToken, 401)
   assert.equal((await stream('bytes=-8')).statusCode, 206)
+  assert.equal(await db.ticket.count({ where: { appId: a.id, reporterId: u.user.id } }), 0)
+  const remaining = await api('reports/history', 'GET', undefined, phone.accessToken)
+  assert.equal(remaining.length, 1)
+  assert.equal(remaining[0].targetId, null)
   assert.equal(await db.identity.count({ where: { userId: u.user.id } }), 0)
   const record = await db.user.findUniqueOrThrow({ where: { id: phone.user.id } })
   await post('profile', { action: 'suspend', id: record.id, updatedAt: record.updatedAt.toISOString() })

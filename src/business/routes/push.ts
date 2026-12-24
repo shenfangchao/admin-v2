@@ -1,3 +1,4 @@
+import { lockActiveUsers } from '../services/social-common.js'
 import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { prisma } from '../lib/prisma.js'
@@ -75,6 +76,7 @@ export function installPush(app: FastifyInstance) {
       badRequest('无效设备令牌')
     const tokenHash = sha256(appId + ':' + deviceToken.toLowerCase())
     const device = await prisma.$transaction(async (tx) => {
+      await lockActiveUsers(tx, appId, [userId])
       // 串行处理安装标识或 Token 换绑。重复注册同一个会话保留已有任务。
       await tx.$queryRaw`SELECT app_id FROM push_configs WHERE app_id = ${appId} FOR UPDATE`
       const rule = await tx.pushConfig.findUnique({ where: { appId } })
@@ -127,7 +129,7 @@ export function installPush(app: FastifyInstance) {
     return { data: { enabled: false }, meta: {} }
   })
   app.get(path + '/unread-count', user, async (request) => ({
-    data: await unreadCounts(request.appContext.id, request.currentUser!.id),
+    data: await unreadCounts(request.appContext.id, request.currentUser!.id, request.tenant.features),
     meta: {},
   }))
   app.get(path + '/preferences', user, async (request) => ({
@@ -144,10 +146,13 @@ export function installPush(app: FastifyInstance) {
     if (muted.length > 500 || muted.some((id) => !/^[a-f0-9-]{36}$/.test(id)))
       badRequest('免打扰会话编号无效')
     const data = { enabled, preview, events: eventList(body.events), muted }
-    await prisma.pushPreference.upsert({
-      where: { appId_userId: keys },
-      create: { ...keys, ...data },
-      update: data,
+    await prisma.$transaction(async (tx) => {
+      await lockActiveUsers(tx, keys.appId, [keys.userId])
+      await tx.pushPreference.upsert({
+        where: { appId_userId: keys },
+        create: { ...keys, ...data },
+        update: data,
+      })
     })
     return { data, meta: {} }
   })

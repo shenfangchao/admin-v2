@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 
 export interface FrameRewardRule {
+  key: string
   requestId: string
   threshold: number
   durationSeconds: number
@@ -15,18 +16,28 @@ async function rewardState(
   const order = await tx.shopOrder.findUnique({
     where: { appId_userId_requestId: { appId, userId, requestId: rule.requestId } },
   })
+  const row = await tx.appSetting.findUnique({ where: { appId_key: { appId, key: 'game_rewards' } } })
+  const settings = (row?.value ?? {}) as Record<string, unknown>
+  const target = settings[rule.key]
+  const threshold = Number(settings[rule.key + 'Score']) || rule.threshold
+  const durationSeconds = order?.durationSeconds ?? (Number(settings[rule.key + 'Days']) * 86400 || rule.durationSeconds)
   // 已领取后固定原商品，避免商城排序变化或下架导致重复领取。
-  const product = order
+  const legacy = target === undefined || target === 'legacy'
+  const product = order || target === 'off' || (!legacy && typeof target !== 'string')
     ? null
     : await tx.catalogProduct.findFirst({
-        where: { appId, type: 'avatar_frame', active: true, deletedAt: null },
+        where: {
+          id: legacy ? undefined : String(target),
+          appId, type: 'avatar_frame', active: true, deletedAt: null,
+          appIdRelation: { features: { some: { key: 'shop', enabled: true } } },
+        },
         orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       })
   const productId = order?.productId ?? product?.id
   const item = productId
     ? await tx.inventoryItem.findUnique({ where: { appId_userId_productId: { appId, userId, productId } } })
     : null
-  return { order, product, item }
+  return { order, product, item, threshold, durationSeconds }
 }
 
 export async function frameReward(
@@ -35,8 +46,8 @@ export async function frameReward(
   userId: string,
   rule: FrameRewardRule,
 ) {
-  const { order, product, item } = await rewardState(tx, appId, userId, rule)
-  const base = { threshold: rule.threshold, durationSeconds: rule.durationSeconds }
+  const { order, product, item, threshold, durationSeconds } = await rewardState(tx, appId, userId, rule)
+  const base = { threshold, durationSeconds }
   if (!order && !product) return { ...base, status: 'unavailable' }
   return {
     ...base,
@@ -60,14 +71,13 @@ export async function grantFrameReward(
   bestScore: number,
   rule: FrameRewardRule,
 ) {
-  if (bestScore < rule.threshold) return frameReward(tx, appId, userId, rule)
-  const { order, product, item } = await rewardState(tx, appId, userId, rule)
-  if (!order && product) {
+  const { order, product, item, threshold, durationSeconds } = await rewardState(tx, appId, userId, rule)
+  if (bestScore >= threshold && !order && product) {
     const now = new Date()
     const expiresAt =
       item?.expiresAt === null
         ? null
-        : new Date(Math.max(now.getTime(), item?.expiresAt?.getTime() ?? 0) + rule.durationSeconds * 1000)
+        : new Date(Math.max(now.getTime(), item?.expiresAt?.getTime() ?? 0) + durationSeconds * 1000)
     const granted = await tx.shopOrder.create({
       data: {
         appId,
@@ -79,12 +89,12 @@ export async function grantFrameReward(
         imageUrl: product.imageUrl,
         amount: 0,
         currency: product.currency,
-        durationSeconds: rule.durationSeconds,
+        durationSeconds,
         createdAt: now,
       },
     })
     if (item) {
-      // 与已购买的同款共用背包物品，增加七天，永久权益保持永久。
+      // 与已购买的同款共用背包物品，按配置累加时长，永久权益保持永久。
       await tx.inventoryItem.update({ where: { id: item.id }, data: { expiresAt } })
     } else {
       await tx.inventoryItem.create({

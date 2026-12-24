@@ -22,10 +22,21 @@ const date=value=>value.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %>
           <legend>注册方式</legend>
           <label><input name="registration" type="checkbox" <%= settings.registration?'checked':'' %>>开放注册</label>
           <label><input name="email" type="checkbox" <%= settings.email?'checked':'' %>>邮箱密码登录</label>
+          <label><input name="guestLogin" type="checkbox" <%= settings.guestLogin?'checked':'' %>>允许游客注册</label>
+          <label><input name="recoveryEnabled" type="checkbox" <%= settings.recoveryEnabled?'checked':'' %>>邮箱恢复码找回密码</label>
+        </fieldset>
+        <label>游客业务权限<select name="guestReadOnly" <%= manager?'':'disabled' %>>
+          <option value="on" <%= settings.guestReadOnly?'selected':'' %>>仅允许读取</option>
+          <option value="off" <%= !settings.guestReadOnly?'selected':'' %>>与正式用户相同</option>
+        </select></label>
+        <fieldset class="options" <%= manager?'':'disabled' %>>
+          <legend>注册引导（未勾选的项目可跳过）</legend>
+          <label><input name="enforceOnboarding" type="checkbox" <%= settings.enforceOnboarding?'checked':'' %>>完成必填引导后才可使用业务接口</label>
           <% for(const [id,name] of Object.entries(stepNames)){ %>
             <label><input name="<%= id %>" type="checkbox" <%= settings.steps.includes(id)?'checked':'' %>>必填 · <%= name %></label>
           <% } %>
         </fieldset>
+        <p>语音介绍需开启音视频上传。游客和正式用户共用引导规则。恢复码仅在邮箱注册、游客绑定邮箱或恢复成功时发放。</p>
         <p>手机和 Apple 登录方式在功能配置中开启。关闭邮箱前请确认已有用户有可用的登录方式。</p>
         <label>兴趣标签，用逗号分隔<textarea name="tags" rows="3" <%= manager?'':'readonly' %>><%= settings.tags.join('，') %></textarea></label>
         <label>最少选择数<input name="minInterests" type="number" min="0" max="100" value="<%= settings.minInterests %>" <%= manager?'':'readonly' %> required></label>
@@ -65,7 +76,7 @@ const date=value=>value.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %>
       <tr>
         <td>
           <% if(row.avatarId&&editable&&ctx.visible.includes('media')){ %><a target="_blank" rel="noopener" href="/admin/files/<%= ctx.app.id %>/<%= row.avatarId %>"><img class="avatar" alt="头像" src="/admin/files/<%= ctx.app.id %>/<%= row.avatarId %>"></a><% } %>
-          <strong><%= row.displayName %></strong></td>
+          <strong><%= row.displayName %></strong><% if(row.username){ %> @<%= row.username %><% } %></td>
         <td><%= row.identities.map(i=>i.provider+' · '+i.subject).join('，')||'—' %></td>
         <% if(manager){ %><td class="relations"><% const path=ctx.visible.includes("social")?"/admin/manage/social":"" %>
           <a href="<%= path %>?resource=following&amp;parentId=<%= row.id %>">关注 <%= row._count.userFollowByFollowerId %></a>
@@ -153,8 +164,21 @@ const date=value=>value.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %>
 <% } %>
 <% if(key==='moderation'){ %>
   </div>
+  <% if(manager){ %>
+    <details><summary>客服分类和举报原因</summary>
+      <form method="post"><%- include('fields') %>
+        <input type="hidden" name="optionsVersion" value="<%= support.version %>">
+        <p>每行一项，填写客户端提交的原文。客服分类留空时要求填写反馈内容，举报原因留空时允许自定义原因。</p>
+        <label>客服分类<textarea name="topics" rows="4"><%= support.topics.join('\n') %></textarea></label>
+        <label>用户举报原因<textarea name="reasons" rows="6"><%= support.reasons.join('\n') %></textarea></label>
+        <label>补充说明字数上限<input name="detailLimit" type="number" min="1" max="3000" required value="<%= support.detailLimit %>"></label>
+        <label><input type="checkbox" name="userOnly" <%= support.userOnly?'checked':'' %>>仅允许举报用户</label>
+        <button name="action" value="supportOptions">保存分类设置</button>
+      </form>
+    </details>
+  <% } %>
   <div class="table-wrap"><table data-grid aria-label="举报与反馈">
-   <thead><tr><th>类型</th><th>原因</th><th>提交人</th><th>状态</th><th>提交时间</th><th>操作</th></tr></thead>
+   <thead><tr><th>类型</th><th>分类或原因</th><th>提交人</th><th>状态</th><th>提交时间</th><th>操作</th></tr></thead>
    <tbody><% for(const row of list){ %><tr>
     <td><%= row.kind==='report'?'举报':'反馈' %></td><td><%= row.reason %></td><td class="identifier"><%= row.reporterId?userName(row.reporterId):'匿名' %></td>
     <td><span class="badge <%= row.status==='resolved'?'ok':row.status==='pending'?'warn':'' %>"><%= statusNames[row.status] %></span></td>

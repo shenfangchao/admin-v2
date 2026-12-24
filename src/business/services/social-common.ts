@@ -73,6 +73,13 @@ export function socialPagination(query: Record<string, unknown>) {
 }
 
 // 好友只由双向关注决定，申请记录仅表示处理历史。
+// 先限制可见用户再分页，搜索结果和总数使用同一范围。
+export function profileFilter(appId: string, viewerId: string, scope: string): Prisma.UserWhereInput {
+  if (scope === 'all') return {}
+  if (scope === 'friends') return { OR: [{ id: viewerId }, friendFilter(appId, viewerId)] }
+  return { id: viewerId }
+}
+
 export function friendFilter(appId: string, userId: string): Prisma.UserWhereInput {
   return {
     appId,

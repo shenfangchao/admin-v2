@@ -1,3 +1,4 @@
+import { requireVoice } from './profile-voice.js'
 import { releaseObjects } from './oss.js'
 import { Prisma, type User } from '@prisma/client'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
@@ -30,7 +31,28 @@ export function invalid(): never {
 }
 export function publicUser(user: User) {
   const { id, displayName, bio, avatarId, createdAt } = user
-  return { id, displayName, bio, avatarId, avatarUrl: user.avatarUrl, createdAt }
+  return {
+    id,
+    displayName,
+    bio,
+    avatarId,
+    avatarUrl: user.avatarUrl,
+    createdAt,
+    username: user.username ?? undefined,
+    voiceIntroId: user.voiceIntroId ?? undefined,
+  }
+}
+
+export async function passwordDigest(value: unknown) {
+  if (typeof value !== 'string' || value.trim().length < 8 || value.length > 128)
+    throw new FormError(422, '密码需要 8 至 128 个字符')
+  return hashPassword(value)
+}
+
+function usernameField(value: unknown) {
+  const name = textField(value, 80).normalize('NFC')
+  if (!/^[\p{L}\p{N}_.-]+$/u.test(name)) throw new FormError(422, '用户名仅支持文字、数字、点、短横和下划线')
+  return name
 }
 export async function newUser(
   tx: Tx,
@@ -40,12 +62,7 @@ export async function newUser(
   body: Body,
   needsPassword: boolean,
 ) {
-  let passwordHash = null
-  if (needsPassword) {
-    if (typeof body.password !== 'string' || body.password.trim().length < 8 || body.password.length > 128)
-      throw new FormError(422, '密码需要 8 至 128 个字符')
-    passwordHash = await hashPassword(body.password)
-  }
+  const passwordHash = needsPassword ? await passwordDigest(body.password) : null
   const displayName = textField(body.displayName ?? '新用户', 80)
   const user = await tx.user.create({ data: { appId, displayName } })
   await tx.identity.create({ data: { appId, userId: user.id, provider, subject, passwordHash } })
@@ -84,10 +101,12 @@ export async function issue(tx: Tx, user: User, provider: string, deviceId: unkn
     },
   })
   await tx.loginLog.create({ data: { appId, userId, provider } })
-  return { ...pair.tokens, user: publicUser(user) }
+  const onboarding = await onboardingStatus(tx, user)
+  return { ...pair.tokens, user: publicUser(user), isGuest: provider === 'guest', ...onboarding }
 }
 export async function updateUser(tx: Tx, appId: string, id: string, body: Body) {
   const data: Prisma.UserUncheckedUpdateManyInput = {}
+  if (body.username !== undefined) data.username = usernameField(body.username)
   if (body.displayName !== undefined) data.displayName = textField(body.displayName, 80)
   if (body.bio !== undefined) data.bio = textField(body.bio, 500, true)
   if (body.avatarId !== undefined) {
@@ -115,7 +134,8 @@ export async function deleteUser(tx: Tx, appId: string, id: string, permanent = 
     { id: string }[]
   >`SELECT id FROM User WHERE appId=${appId} AND id=${id} FOR UPDATE`
   if (!row) throw new FormError(404, '用户不存在')
-  await tx.user.update({ where: { id }, data: { avatarId: null } })
+  await tx.user.update({ where: { id }, data: { avatarId: null, voiceIntroId: null, username: null } })
+  await tx.voiceRecording.deleteMany({ where: { appId, userId: id } })
   const owned = await tx.media.findMany({ where: { appId, ownerId: id }, select: { hash: true } })
   await tx.media.updateMany({
     where: { appId, ownerId: id, OR: [{ shared: true }, { avatars: { some: {} } }] },
@@ -141,8 +161,21 @@ export async function deleteUser(tx: Tx, appId: string, id: string, permanent = 
     appId,
     owned.map((f) => f.hash),
   )
-  await tx.ticket.deleteMany({
-    where: { appId, OR: [{ reporterId: id }, { targetType: 'user', targetId: id }] },
+  await tx.ticket.deleteMany({ where: { appId, reporterId: id } })
+  // 被举报人注销后，其他用户仍可查看自己提交的工单。
+  await tx.ticket.updateMany({ where: { appId, targetType: 'user', targetId: id }, data: { targetId: null } })
+  const requests = await tx.connectionRequest.findMany({
+    where: { appId, OR: [{ senderId: id }, { recipientId: id }] },
+    select: { id: true },
+  })
+  await tx.notification.deleteMany({
+    where: {
+      appId,
+      OR: [
+        { targetType: 'user', targetId: id },
+        { targetType: 'connection_request', targetId: { in: requests.map((request) => request.id) } },
+      ],
+    },
   })
   // 保留具备财务关联的用户主键，移除身份、会话和可见资料。
   if (
@@ -151,6 +184,26 @@ export async function deleteUser(tx: Tx, appId: string, id: string, permanent = 
       (await tx.userReferral.count({ where: { appId, inviteeId: id } })))
   ) {
     const where = { appId, userId: id }
+    // 保留交易账本时不会触发用户外键级联，显式清理关联状态。
+    await tx.userEquipment.deleteMany({ where })
+    await tx.inventoryItem.deleteMany({ where })
+    await tx.userInteraction.deleteMany({ where: { appId, OR: [{ ownerId: id }, { targetId: id }] } })
+    await tx.userBlock.deleteMany({ where: { appId, OR: [{ blockerId: id }, { blockedId: id }] } })
+    await tx.conversationState.deleteMany({ where })
+    await tx.notification.deleteMany({ where })
+    await tx.pushPreference.deleteMany({ where })
+    await tx.acceptance.deleteMany({ where })
+    await tx.roomInvitation.deleteMany({ where: { appId, OR: [{ inviterId: id }, { inviteeId: id }] } })
+    await tx.roomReservation.deleteMany({ where })
+    await tx.roomMember.deleteMany({ where })
+    await tx.roomMessage.deleteMany({ where: { appId, senderId: id } })
+    await tx.room.updateMany({
+      where: { appId, hostId: id },
+      data: {
+        deletedAt: new Date(), activeHostKey: null, name: '已注销', description: null,
+        topic: null, coverUrl: null, audioUrl: null, audioMediaId: null, tags: Prisma.DbNull,
+      },
+    })
     await tx.userFollow.deleteMany({ where: { appId, OR: [{ followerId: id }, { followingId: id }] } })
     await tx.connectionRequest.deleteMany({ where: { appId, OR: [{ senderId: id }, { recipientId: id }] } })
     await tx.discoverItem.updateMany({ where: { appId, ownerId: id }, data: { deletedAt: new Date() } })
@@ -173,6 +226,8 @@ export async function deleteUser(tx: Tx, appId: string, id: string, permanent = 
         status: 'deleted',
         deletedAt: new Date(),
         displayName: '已注销',
+        locale: null,
+        gameScores: Prisma.DbNull,
         bio: '',
         avatarUrl: null,
         attributes: {},
@@ -191,11 +246,21 @@ export const defaults = {
   revision: 0,
   registration: true,
   email: true,
+  guestLogin: false,
+  guestReadOnly: true,
+  recoveryEnabled: false,
+  enforceOnboarding: false,
   steps: [] as string[],
   tags: [] as string[],
   minInterests: 0,
 }
 export const stepNames: Record<string, string> = {
+  ageConfirmed: '年满 18 岁确认',
+  displayName: '昵称',
+  username: '唯一用户名',
+  avatarId: '头像',
+  bio: '个人简介',
+  voiceIntroId: '语音介绍',
   source: '注册来源',
   birthday: '生日',
   gender: '性别',
@@ -210,12 +275,52 @@ export async function signupConfig(db: Tx, appId: string) {
     registration,
     email,
     minInterests,
+    guestLogin: row.guestLogin,
+    guestReadOnly: row.guestReadOnly,
+    recoveryEnabled: row.recoveryEnabled,
+    enforceOnboarding: row.enforceOnboarding,
     steps: row.steps as string[],
     tags: row.tags as string[],
   }
 }
 
-export async function saveDraft(tx: Tx, user: User, body: Body, complete: boolean, mediaEnabled: boolean) {
+type SignupRules = typeof defaults
+
+export function missingSteps(cfg: SignupRules, draft: Body) {
+  const missing = cfg.steps.filter((key) => {
+    if (key === 'ageConfirmed') return draft[key] !== true
+    return draft[key] === undefined || draft[key] === null || draft[key] === ''
+  })
+  const ids = Array.isArray(draft.interestIds) ? draft.interestIds : []
+  if (ids.filter((id) => cfg.tags.includes(id)).length < cfg.minInterests) missing.push('interestIds')
+  return missing
+}
+
+export function needsOnboarding(cfg: SignupRules, completedAt?: Date | null) {
+  return cfg.enforceOnboarding && !completedAt && (cfg.steps.length > 0 || cfg.minInterests > 0)
+}
+
+export async function onboardingStatus(tx: Tx, user: Pick<User, 'appId' | 'id'>) {
+  const appId = user.appId
+  const profile = await tx.signupProfile.findUnique({
+    where: { appId_userId: { appId, userId: user.id } },
+  })
+  const cfg = await signupConfig(tx, appId)
+  const pendingSteps = profile?.completedAt ? [] : missingSteps(cfg, (profile?.draft ?? {}) as Body)
+  return {
+    onboardingCompleted: !!profile?.completedAt,
+    onboardingRequired: needsOnboarding(cfg, profile?.completedAt),
+    pendingSteps,
+  }
+}
+
+export function checkSignupMedia(steps: string[], mediaEnabled: boolean, rule: string) {
+  if (steps.includes('avatarId') && !mediaEnabled) throw new FormError(422, '必填头像需要开启媒体资源')
+  if (steps.includes('voiceIntroId') && (!mediaEnabled || rule !== 'all'))
+    throw new FormError(422, '必填语音介绍需要开启音视频上传')
+}
+
+export async function saveDraft(tx: Tx, user: User, body: Body, complete: boolean, mediaEnabled: boolean, introEnabled = true) {
   const { appId, id: userId } = user
   const where = { appId_userId: { appId, userId } }
   const old = await tx.signupProfile.findUnique({ where })
@@ -226,6 +331,29 @@ export async function saveDraft(tx: Tx, user: User, body: Body, complete: boolea
   if (body.revision !== (old?.revision ?? 0)) throw new FormError(409, '草稿已更新')
   const cfg = await signupConfig(tx, appId)
   const draft = (old?.draft ?? {}) as Record<string, Prisma.InputJsonValue>
+  if (body.ageConfirmed !== undefined) {
+    if (typeof body.ageConfirmed !== 'boolean') throw new FormError(422, '年龄确认无效')
+    draft.ageConfirmed = body.ageConfirmed
+  }
+  if (body.bio !== undefined) draft.bio = textField(body.bio, 500, true)
+  if (body.username !== undefined) {
+    const name = textField(body.username, 80, true)
+    if (name) {
+      const username = usernameField(name)
+      draft.username = username
+      const owner = await tx.user.findUnique({
+        where: { appId_username: { appId, username } },
+        select: { id: true },
+      })
+      if (owner && owner.id !== userId) throw new FormError(409, '用户名已被使用')
+    } else delete draft.username
+  }
+  if (!introEnabled && body.voiceIntroId) throw new FormError(403, '语音介绍未开启')
+  if (body.voiceIntroId !== undefined) draft.voiceIntroId = textField(body.voiceIntroId, 36, true)
+  if (introEnabled && draft.voiceIntroId) {
+    if (!mediaEnabled) throw new FormError(403, '媒体未开启')
+    await requireVoice(tx, appId, userId, String(draft.voiceIntroId))
+  }
   for (const key of ['displayName', 'source', 'birthday', 'gender'])
     if (body[key] !== undefined) draft[key] = textField(body[key], 80, true)
   if (body.placeIds !== undefined) {
@@ -289,17 +417,15 @@ export async function saveDraft(tx: Tx, user: User, body: Body, complete: boolea
     : []
   draft.interestIds = interests
   if (complete) {
-    if (
-      cfg.steps.some((k) => draft[k] === undefined || draft[k] === '') ||
-      interests.length < cfg.minInterests
-    )
-      throw new FormError(422, '请完成必填引导项')
+    if (missingSteps(cfg, draft).length) throw new FormError(422, '请完成必填引导项')
+    if (!draft.displayName) delete draft.displayName
     if (draft.avatarId && !mediaEnabled) throw new FormError(403, '媒体未开启')
     await updateUser(tx, appId, userId, draft)
     await tx.user.update({
       where: { id: userId },
       data: {
-        attributes: { interests },
+        voiceIntroId: introEnabled && draft.voiceIntroId ? String(draft.voiceIntroId) : undefined,
+        attributes: { ...(user.attributes as Prisma.InputJsonObject), interests },
         gender: typeof draft.gender === 'string' ? draft.gender : null,
         birthDate: draft.birthday ? new Date(String(draft.birthday)) : null,
       },
@@ -317,7 +443,13 @@ export async function saveDraft(tx: Tx, user: User, body: Body, complete: boolea
       }
     }
   }
-  const data = { revision: (old?.revision ?? 0) + 1, draft, completedAt: complete ? new Date() : null }
+  const ageConfirmedAt = draft.ageConfirmed ? (old?.ageConfirmedAt ?? new Date()) : null
+  const data = {
+    revision: (old?.revision ?? 0) + 1,
+    draft,
+    ageConfirmedAt,
+    completedAt: complete ? new Date() : null,
+  }
   if (!old) await tx.signupProfile.create({ data: { appId, userId, ...data } })
   else if (
     !(await tx.signupProfile.updateMany({ where: { appId, userId, revision: old.revision }, data })).count

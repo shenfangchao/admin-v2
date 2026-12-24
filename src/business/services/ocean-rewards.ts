@@ -5,6 +5,7 @@ export const OCEAN_KEY = 'ocean-riches'
 export const OCEAN_REWARD_SECONDS = 7 * 24 * 3600
 export const OCEAN_REWARD_THRESHOLD = 1000
 const rule = {
+  key: 'ocean',
   requestId: 'ocean-riches-reward-v1',
   threshold: OCEAN_REWARD_THRESHOLD,
   durationSeconds: OCEAN_REWARD_SECONDS,

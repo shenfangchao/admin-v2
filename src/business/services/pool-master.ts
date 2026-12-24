@@ -1,3 +1,4 @@
+import { roomKind } from './mine-party.js'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { badRequest, forbidden, notFound } from '../lib/errors.js'
@@ -14,20 +15,22 @@ export async function requirePoolApp(appId: string) {
 }
 async function roomFor(appId: string, roomId: string, userId: string) {
   const room = await prisma.room.findFirst({
-    where: { id: roomId, appId, topic: 'Pool Master', status: 'active', deletedAt: null },
+    where: { id: roomId, appId, micLimit: null, status: 'active', deletedAt: null },
   })
-  if (!room) notFound('台球房间已结束或不存在')
+  if (!room || roomKind(room) !== POOL_KEY) notFound('台球房间已结束或不存在')
   if (await hasUserBlock(appId, userId, room.hostId)) forbidden('存在拉黑关系')
   const member = await prisma.roomMember.findFirst({ where: { appId, roomId, userId, leftAt: null } })
   if (!member) forbidden('请先加入语聊房')
   return { room, member }
 }
 export async function poolHostRoom(appId: string, userId: string) {
+  const board = await requireLeaderboard(appId, POOL_KEY)
+  if (board.source !== 'score') badRequest('台球房需要积分排行榜')
   const owned = await prisma.room.findFirst({
     where: { appId, hostId: userId, status: 'active', deletedAt: null },
   })
   if (owned) {
-    if (owned.topic !== 'Pool Master') badRequest('请先结束当前语聊房再创建台球房间')
+    if (roomKind(owned) !== POOL_KEY) badRequest('请先结束当前语聊房再创建台球房间')
     return { id: owned.id }
   }
   if (await prisma.roomMember.findFirst({ where: { appId, userId, leftAt: null, activeUserKey: userId } }))
@@ -41,7 +44,7 @@ export async function poolHostRoom(appId: string, userId: string) {
         activeHostKey: userId,
         name: `${user.displayName}'s Pool Room`,
         topic: 'Pool Master',
-        settings: {},
+        settings: { _roomKind: POOL_KEY },
       },
     })
     await tx.roomMember.create({

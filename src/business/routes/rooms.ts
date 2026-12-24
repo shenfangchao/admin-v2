@@ -1,3 +1,12 @@
+import {
+  roomOptions,
+  roomSession,
+  installRoomPresence,
+  presenceUntil,
+  closeRoom,
+  heartbeatSeconds,
+} from '../services/room-live.js'
+import { changeMic, lockLiveRoom, roomMicLimit } from '../services/room-mic.js'
 import { publish } from '../services/realtime-events.js'
 import { socialTransaction, lockActiveUsers, requireFriends } from '../services/social-common.js'
 import {
@@ -8,18 +17,13 @@ import {
   type MessageInput,
 } from '../services/direct-messages.js'
 import { messageCursor, readMessageCursor } from '../services/message-cursor.js'
-import {
-  MINE_STATE_KEY,
-  publicRoomSettings,
-  roomSettings,
-  isMineRoom,
-  cancelMineRound,
-} from '../services/mine-party.js'
+import { MINE_STATE_KEY, publicRoomSettings, roomSettings, roomKind } from '../services/mine-party.js'
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from '@prisma/client'
 import { badRequest, forbidden, notFound } from '../lib/errors.js'
 import { jsonObject, pageMeta, pagination, stringArray } from '../lib/http.js'
 import { prisma } from '../lib/prisma.js'
+import { equippedAvatarFrame, equippedAvatarFrames } from '../services/shop.js'
 import { publicUser } from '../lib/dto.js'
 import { blockedUserIds, hasUserBlock } from '../services/user-blocks.js'
 import { findOrderedRooms } from '../services/room-order.js'
@@ -44,6 +48,23 @@ interface RoomBody {
 }
 
 export default async function roomRoutes(app: FastifyInstance) {
+  installRoomPresence(app)
+  for (const action of ['heartbeat', 'rtc-token']) {
+    app.post<{ Params: { id: string } }>(
+      '/rooms/:id/' + action,
+      { preHandler: app.requireUser },
+      async (req, reply) => {
+        reply.header('Cache-Control', 'no-store')
+        const data = await roomSession(
+          req.appContext.id,
+          req.params.id,
+          req.currentUser!.id,
+          action === 'rtc-token',
+        )
+        return { data, meta: {} }
+      },
+    )
+  }
   app.get<{ Querystring: Record<string, string | undefined> }>(
     '/rooms',
     { preHandler: app.optionalUser },
@@ -73,7 +94,31 @@ export default async function roomRoutes(app: FastifyInstance) {
         prisma.room.count({ where }),
       ])
       const enriched = await attachRoomReservationState(request.appContext.id, rooms, request.currentUser?.id)
-      return { data: enriched.map(roomResponse), meta: pageMeta(page, pageSize, total) }
+      const options = await roomOptions(prisma, request.appContext.id)
+      let showPractice = options.practice === 'always'
+      if (options.practice === 'empty') {
+        const live = await prisma.room.findFirst({
+          where: {
+            appId: request.appContext.id,
+            status: 'active',
+            deletedAt: null,
+            activeHostKey: { not: null },
+            hostId: { notIn: excludedHostIds },
+            OR: [{ scheduledAt: null }, { scheduledAt: { lte: new Date() } }],
+          },
+          select: { id: true },
+        })
+        showPractice = !live
+      }
+      return {
+        data: enriched.map(roomResponse),
+        meta: {
+          ...pageMeta(page, pageSize, total),
+          showPractice,
+          rtcEnabled: options.rtcEnabled,
+          heartbeatSeconds,
+        },
+      }
     },
   )
 
@@ -145,10 +190,13 @@ export default async function roomRoutes(app: FastifyInstance) {
     if (startsImmediately) await ensureUserHasNoActiveRoom(request.appContext.id, request.currentUser!.id)
     const room = await singleRoomConstraint(() =>
       prisma.$transaction(async (tx) => {
+        await lockActiveUsers(tx, request.appContext.id, [request.currentUser!.id])
+        const micLimit = await roomMicLimit(tx, request.appContext.id)
         const created = await tx.room.create({
           data: {
             appId: request.appContext.id,
             hostId: request.currentUser!.id,
+            micLimit,
             activeHostKey: startsImmediately ? request.currentUser!.id : null,
             name,
             topic: optionalRoomTopic(request.body.topic),
@@ -163,7 +211,7 @@ export default async function roomRoutes(app: FastifyInstance) {
             currency: request.body.currency?.trim() || 'COIN',
             scheduledAt,
             sortOrder: optionalRoomSortOrder(request.body.sortOrder),
-            settings: { ...settings, guestUserIDs: guestUserIds } as Prisma.InputJsonValue,
+            settings: { ...settings, _roomKind: 'standard', guestUserIDs: guestUserIds } as Prisma.InputJsonValue,
           },
         })
         await tx.roomMember.create({
@@ -173,6 +221,9 @@ export default async function roomRoutes(app: FastifyInstance) {
             userId: request.currentUser!.id,
             activeUserKey: startsImmediately ? request.currentUser!.id : null,
             role: 'host',
+            presenceUntil: micLimit && startsImmediately ? presenceUntil(true) : null,
+            seatNumber: micLimit && startsImmediately ? 1 : null,
+            muted: !!micLimit && request.tenant.options.muted,
             ...(startsImmediately ? {} : { leftAt: new Date() }),
           },
         })
@@ -204,12 +255,37 @@ export default async function roomRoutes(app: FastifyInstance) {
     const members = await prisma.roomMember.findMany({
       where: { appId: request.appContext.id, roomId: room.id, leftAt: null },
     })
+    const visibleIds = members.filter((m) => m.role !== 'listener' || m.handRaisedAt).map((m) => m.userId)
+    const [profiles, frames] = await Promise.all([
+      prisma.user.findMany({
+        where: { appId: room.appId, id: { in: visibleIds }, deletedAt: null, status: 'active' },
+        select: { id: true, displayName: true, username: true, avatarUrl: true },
+      }),
+      equippedAvatarFrames(room.appId, visibleIds),
+    ])
+    const profileMap = new Map(
+      profiles.map((user) => [user.id, { ...user, avatarFrame: frames.get(user.id) ?? null }]),
+    )
     const [enriched] = await attachRoomReservationState(
       request.appContext.id,
       [room],
       request.currentUser?.id,
     )
-    return { data: { ...roomResponse(enriched!), members: members.map(roomMemberResponse) }, meta: {} }
+    const rows = members.map((member) => ({
+      ...roomMemberResponse(member),
+      user: profileMap.get(member.userId) ?? null,
+    }))
+    const mine = rows.find((row) => row.userId === request.currentUser!.id)
+    const canReview = room.hostId === request.currentUser!.id
+    return {
+      data: {
+        ...roomResponse(enriched!),
+        members: rows,
+        viewerMember: mine ?? null,
+        pendingMicCount: canReview ? rows.filter((row) => row.handRaisedAt).length : undefined,
+      },
+      meta: {},
+    }
   })
 
   app.post<{ Params: { roomId: string }; Body: { userId?: string } }>(
@@ -278,14 +354,15 @@ export default async function roomRoutes(app: FastifyInstance) {
         })
         return { invitation: created, notice }
       })
-      if (notice) publish({
-        appId,
-        channel: 'notifications',
-        type: 'notification.created',
-        users: [invitee.id],
-        actor: inviterId,
-        data: {},
-      })
+      if (notice)
+        publish({
+          appId,
+          channel: 'notifications',
+          type: 'notification.created',
+          users: [invitee.id],
+          actor: inviterId,
+          data: {},
+        })
       return reply.code(201).send({ data: invitation, meta: { created: true } })
     },
   )
@@ -371,16 +448,10 @@ export default async function roomRoutes(app: FastifyInstance) {
           Prisma.sql`SELECT id FROM rooms WHERE id = ${room.id} AND app_id = ${room.appId} FOR UPDATE`,
         )
         const current = await tx.room.findUniqueOrThrow({ where: { id: room.id } })
-        if (
-          isMineRoom(current) &&
-          current.status === 'active' &&
-          request.body.topic !== undefined &&
-          !isMineRoom({ topic: request.body.topic ?? null })
-        )
-          badRequest('请先结束 Mine Party 房间再更改主题')
         const currentSettings = roomSettings(current.settings)
         const nextSettings = {
-          ...publicRoomSettings(request.body.settings),
+          ...publicRoomSettings(request.body.settings === undefined ? current.settings : request.body.settings),
+          _roomKind: roomKind(current),
           ...(currentSettings[MINE_STATE_KEY] ? { [MINE_STATE_KEY]: currentSettings[MINE_STATE_KEY] } : {}),
         }
         return tx.room.update({
@@ -407,7 +478,7 @@ export default async function roomRoutes(app: FastifyInstance) {
             ...(request.body.sortOrder !== undefined
               ? { sortOrder: optionalRoomSortOrder(request.body.sortOrder) }
               : {}),
-            ...(request.body.settings !== undefined
+            ...(request.body.settings !== undefined || request.body.topic !== undefined
               ? { settings: nextSettings as Prisma.InputJsonValue }
               : {}),
           },
@@ -430,6 +501,9 @@ export default async function roomRoutes(app: FastifyInstance) {
       await ensureUserHasNoActiveRoom(request.appContext.id, request.currentUser!.id, room.id)
       const result = await singleRoomConstraint(() =>
         prisma.$transaction(async (tx) => {
+          await lockActiveUsers(tx, room.appId, [request.currentUser!.id])
+          const locked = await lockLiveRoom(tx, room.appId, room.id)
+          if (!isHost) ensureRoomStarted(locked.scheduledAt)
           const existing = await tx.roomMember.findUnique({
             where: {
               appId_roomId_userId: {
@@ -439,15 +513,24 @@ export default async function roomRoutes(app: FastifyInstance) {
               },
             },
           })
-          if (existing && !existing.leftAt) {
+          if (
+            existing &&
+            !existing.leftAt &&
+            (!existing.presenceUntil || existing.presenceUntil.getTime() > Date.now())
+          ) {
+            if (room.micLimit)
+              await tx.roomMember.update({
+                where: { id: existing.id, leftAt: null },
+                data: { presenceUntil: presenceUntil(isHost) },
+              })
             if (isHost && room.activeHostKey !== request.currentUser!.id)
               await tx.room.update({
                 where: { id: room.id },
                 data: { activeHostKey: request.currentUser!.id },
               })
-            return { charged: false }
+            return { charged: false, joined: false }
           }
-          const access = await ensureRoomAccessPass(tx, room, request.currentUser!.id, 'membership')
+          const access = await ensureRoomAccessPass(tx, locked, request.currentUser!.id, 'membership')
           if (isHost) {
             await tx.room.update({ where: { id: room.id }, data: { activeHostKey: request.currentUser!.id } })
           }
@@ -465,11 +548,19 @@ export default async function roomRoutes(app: FastifyInstance) {
               userId: request.currentUser!.id,
               activeUserKey: request.currentUser!.id,
               role: isHost ? 'host' : 'listener',
+              presenceUntil: room.micLimit ? presenceUntil(isHost) : null,
+              seatNumber: isHost && room.micLimit ? 1 : null,
+              muted: !!room.micLimit && (!isHost || request.tenant.options.muted),
             },
             update: {
               activeUserKey: request.currentUser!.id,
               leftAt: null,
-              role: isHost || existing?.role === 'host' ? 'host' : 'listener',
+              role: isHost ? 'host' : 'listener',
+              presenceUntil: room.micLimit ? presenceUntil(isHost) : null,
+              seatNumber: isHost && room.micLimit ? 1 : null,
+              requestedSeatNumber: null,
+              muted: !!room.micLimit && (!isHost || request.tenant.options.muted),
+              joinedAt: new Date(),
               handRaisedAt: null,
             },
           })
@@ -482,9 +573,22 @@ export default async function roomRoutes(app: FastifyInstance) {
             },
             data: { status: 'accepted', acceptedAt: new Date() },
           })
-          return { charged: access.charged }
+          return { charged: access.charged, joined: true }
         }),
       )
+      if (result.joined)
+        publish({
+          appId: room.appId,
+          actor: request.currentUser!.id,
+          channel: 'rooms',
+          type: 'room.members.updated',
+          data: {
+            roomId: room.id,
+            action: 'joined',
+            userId: request.currentUser!.id,
+            displayName: request.currentUser!.displayName,
+          },
+        })
       return { data: { joined: true, charged: result.charged, hasAccess: true }, meta: {} }
     },
   )
@@ -495,85 +599,74 @@ export default async function roomRoutes(app: FastifyInstance) {
     async (request) => {
       const room = await getRoom(request.appContext.id, request.params.id)
       if (room.hostId === request.currentUser!.id) badRequest('房主不能退出，请先结束房间')
-      await prisma.roomMember.updateMany({
-        where: { appId: request.appContext.id, roomId: room.id, userId: request.currentUser!.id },
-        data: { activeUserKey: null, leftAt: new Date(), handRaisedAt: null },
+      const left = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${room.id} AND app_id = ${room.appId} FOR UPDATE`
+        return tx.roomMember.updateMany({
+          where: { appId: room.appId, roomId: room.id, userId: request.currentUser!.id, leftAt: null },
+          data: {
+            activeUserKey: null,
+            presenceUntil: null,
+            leftAt: new Date(),
+            handRaisedAt: null,
+            seatNumber: null,
+            requestedSeatNumber: null,
+            muted: true,
+          },
+        })
       })
+      if (left.count)
+        publish({
+          appId: room.appId,
+          actor: request.currentUser!.id,
+          channel: 'rooms',
+          type: 'room.members.updated',
+          data: { roomId: room.id, action: 'left', userId: request.currentUser!.id },
+        })
       return { data: { joined: false }, meta: {} }
     },
   )
 
-  app.put<{ Params: { id: string } }>(
+  app.put<{ Params: { id: string }; Body: { seatNumber?: number } }>(
     '/rooms/:id/hand-raise',
     { preHandler: app.requireUser },
     async (request) => {
-      const room = await getRoom(request.appContext.id, request.params.id)
-      if (room.status !== 'active') badRequest('房间已结束')
-      ensureRoomStarted(room.scheduledAt)
-      const member = await activeRoomMember(request.appContext.id, room.id, request.currentUser!.id)
-      if (member.role === 'host' || member.role === 'speaker') badRequest('当前用户已在麦上')
-      if (isMineRoom(room)) badRequest('Mine Party 举手请使用游戏选边接口')
-      const handRaisedAt = new Date()
-      await prisma.roomMember.update({ where: { id: member.id }, data: { handRaisedAt } })
-      return { data: { raised: true, handRaisedAt }, meta: {} }
+      const userId = request.currentUser!.id
+      return changeMic(request.appContext.id, request.params.id, userId, userId, 'raise', request.body)
     },
   )
-
   app.delete<{ Params: { id: string } }>(
     '/rooms/:id/hand-raise',
     { preHandler: app.requireUser },
     async (request) => {
-      const room = await getRoom(request.appContext.id, request.params.id)
-      if (isMineRoom(room)) badRequest('Mine Party 本局选边请使用游戏接口')
-      const member = await activeRoomMember(request.appContext.id, room.id, request.currentUser!.id)
-      await prisma.roomMember.update({ where: { id: member.id }, data: { handRaisedAt: null } })
-      return { data: { raised: false, handRaisedAt: null }, meta: {} }
+      const userId = request.currentUser!.id
+      return changeMic(request.appContext.id, request.params.id, userId, userId, 'cancel')
     },
   )
-
+  app.put<{ Params: { id: string }; Body: { muted: boolean } }>(
+    '/rooms/:id/mic',
+    { preHandler: app.requireUser },
+    async (request) => {
+      const userId = request.currentUser!.id
+      return changeMic(request.appContext.id, request.params.id, userId, userId, 'mute', request.body)
+    },
+  )
   app.put<{ Params: { id: string; userId: string } }>(
     '/rooms/:id/members/:userId/speaker',
     { preHandler: app.requireUser },
-    async (request) => {
-      const room = await hostManagedRoom(request.appContext.id, request.params.id, request.currentUser!.id)
-      if (isMineRoom(room)) badRequest('Mine Party 阵营请使用游戏选边接口，本局开始后不能改边')
-      const member = await activeRoomMember(request.appContext.id, room.id, request.params.userId)
-      if (member.role === 'host') badRequest('房主已经在麦上')
-      if (!member.handRaisedAt && member.role !== 'speaker') badRequest('用户尚未举手')
-      await prisma.roomMember.update({
-        where: { id: member.id },
-        data: { role: 'speaker', handRaisedAt: null },
-      })
-      return { data: { userId: member.userId, role: 'speaker', handRaisedAt: null }, meta: {} }
-    },
+    async (req) =>
+      changeMic(req.appContext.id, req.params.id, req.currentUser!.id, req.params.userId, 'approve'),
   )
-
   app.delete<{ Params: { id: string; userId: string } }>(
     '/rooms/:id/members/:userId/speaker',
     { preHandler: app.requireUser },
-    async (request) => {
-      const room = await hostManagedRoom(request.appContext.id, request.params.id, request.currentUser!.id)
-      if (isMineRoom(room)) badRequest('Mine Party 阵营请使用游戏选边接口，本局开始后不能改边')
-      const member = await activeRoomMember(request.appContext.id, room.id, request.params.userId)
-      if (member.role === 'host') badRequest('不能将房主设为听众')
-      await prisma.roomMember.update({
-        where: { id: member.id },
-        data: { role: 'listener', handRaisedAt: null },
-      })
-      return { data: { userId: member.userId, role: 'listener', handRaisedAt: null }, meta: {} }
-    },
+    async (req) =>
+      changeMic(req.appContext.id, req.params.id, req.currentUser!.id, req.params.userId, 'release'),
   )
-
   app.delete<{ Params: { id: string; userId: string } }>(
     '/rooms/:id/members/:userId/hand-raise',
     { preHandler: app.requireUser },
-    async (request) => {
-      const room = await hostManagedRoom(request.appContext.id, request.params.id, request.currentUser!.id)
-      if (isMineRoom(room)) badRequest('Mine Party 本局选边请使用游戏接口')
-      const member = await activeRoomMember(request.appContext.id, room.id, request.params.userId)
-      await prisma.roomMember.update({ where: { id: member.id }, data: { handRaisedAt: null } })
-      return { data: { userId: member.userId, role: member.role, handRaisedAt: null }, meta: {} }
-    },
+    async (req) =>
+      changeMic(req.appContext.id, req.params.id, req.currentUser!.id, req.params.userId, 'reject'),
   )
 
   app.post<{ Params: { id: string } }>('/rooms/:id/end', { preHandler: app.requireUser }, async (request) => {
@@ -585,31 +678,28 @@ export default async function roomRoutes(app: FastifyInstance) {
         Prisma.sql`SELECT id FROM rooms WHERE id = ${room.id} AND app_id = ${room.appId} FOR UPDATE`,
       )
       const latest = await tx.room.findUniqueOrThrow({ where: { id: room.id } })
-      await cancelMineRound(tx, latest)
-      const ended = await tx.room.update({
-        where: { id: room.id },
-        data: { activeHostKey: null, status: 'ended', endedAt: now },
-      })
-      await tx.roomMember.updateMany({
-        where: { appId: request.appContext.id, roomId: room.id, leftAt: null },
-        data: { activeUserKey: null, leftAt: now, handRaisedAt: null },
-      })
-      await tx.roomReservation.updateMany({
-        where: { appId: request.appContext.id, roomId: room.id, status: 'reserved' },
-        data: { status: 'cancelled', cancelledAt: now },
-      })
-      return ended
+      if (latest.status !== 'active') return { ended: latest, users: [] }
+      return closeRoom(tx, latest, now)
     })
-    return { data: roomResponse(updated), meta: {} }
+    if (updated.users.length)
+      publish({
+        appId: room.appId,
+        channel: 'rooms',
+        type: 'room.ended',
+        users: updated.users,
+        data: { roomId: room.id },
+      })
+    return { data: roomResponse(updated.ended), meta: {} }
   })
 
   app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>(
     '/rooms/:id/messages',
     { preHandler: app.optionalUser },
     async (request) => {
-      await getRoom(request.appContext.id, request.params.id)
-      const take = Math.min(100, Math.max(1, Number(request.query.limit ?? 50)))
-      const after = request.query.after ? new Date(request.query.after) : undefined
+      const room = await getRoom(request.appContext.id, request.params.id)
+      if (room.micLimit) await activeRoomMember(room.appId, room.id, request.currentUser!.id)
+      const take = Math.min(100, Math.max(1, Math.trunc(Number(request.query.limit) || 50)))
+      const after = readMessageCursor(request.query.after)
       const excludedSenderIds = request.currentUser
         ? await blockedUserIds(request.appContext.id, request.currentUser.id)
         : []
@@ -619,7 +709,14 @@ export default async function roomRoutes(app: FastifyInstance) {
           roomId: request.params.id,
           deletedAt: null,
           ...(excludedSenderIds.length ? { senderId: { notIn: excludedSenderIds } } : {}),
-          ...(after ? { sentAt: { gt: after } } : {}),
+          ...(after
+            ? {
+                OR: [
+                  { sentAt: { gt: after.date } },
+                  ...(after.id ? [{ sentAt: after.date, id: { gt: after.id } }] : []),
+                ],
+              }
+            : {}),
         },
         orderBy: [
           { sentAt: request.query.recent === 'true' && !after ? 'desc' : 'asc' },
@@ -637,10 +734,22 @@ export default async function roomRoutes(app: FastifyInstance) {
             },
           })
         : []
-      const senderMap = new Map(senders.map((sender) => [sender.id, publicUser(sender)]))
+      const frames = await equippedAvatarFrames(
+        request.appContext.id,
+        senders.map((sender) => sender.id),
+      )
+      const senderMap = new Map(
+        senders.map((sender) => [
+          sender.id,
+          { ...publicUser(sender), avatarFrame: frames.get(sender.id) ?? null },
+        ]),
+      )
       return {
         data: messages.map((message) => ({ ...message, sender: senderMap.get(message.senderId) ?? null })),
-        meta: { nextAfter: messages.at(-1)?.sentAt ?? null },
+        meta: {
+          nextAfter: messages.at(-1)?.sentAt ?? null,
+          nextAfterCursor: messages.length ? messageCursor(messages.at(-1)!) : null,
+        },
       }
     },
   )
@@ -649,47 +758,69 @@ export default async function roomRoutes(app: FastifyInstance) {
     '/rooms/:id/messages',
     { preHandler: app.requireUser },
     async (request, reply) => {
-      const room = await getRoom(request.appContext.id, request.params.id)
-      if (room.status !== 'active') badRequest('房间已结束，不能发送消息')
-      if (room.hostId !== request.currentUser!.id) ensureRoomStarted(room.scheduledAt)
-      const membership = await prisma.roomMember.findUnique({
-        where: {
-          appId_roomId_userId: {
-            appId: request.appContext.id,
-            roomId: room.id,
-            userId: request.currentUser!.id,
-          },
-        },
-      })
-      if (!membership || membership.leftAt) forbidden('只有当前房间成员可以发送消息')
-      const text = request.body?.body?.trim()
-      if (!text) badRequest('消息内容不能为空')
-      if (text.length > 5000) badRequest('消息内容不能超过 5000 个字符')
-      const externalId = request.body?.externalId?.trim() || undefined
+      const appId = request.appContext.id
+      const roomId = request.params.id
+      const senderId = request.currentUser!.id
+      const text = request.body?.body
+      if (typeof text !== 'string' || !text.trim()) badRequest('消息内容不能为空')
+      if (text.trim().length > 5000) badRequest('消息内容不能超过 5000 个字符')
+      if (request.body.externalId !== undefined && typeof request.body.externalId !== 'string')
+        badRequest('externalId 必须是字符串')
+      const externalId = request.body.externalId?.trim() || undefined
       if (externalId && externalId.length > 191) badRequest('externalId 不能超过 191 个字符')
-      if (externalId) {
-        const exists = await prisma.roomMessage.findUnique({
-          where: { appId_externalId: { appId: request.appContext.id, externalId } },
+      const { message, created } = await prisma.$transaction(async (tx) => {
+        const room = await lockLiveRoom(tx, appId, roomId)
+        if (room.hostId !== senderId) ensureRoomStarted(room.scheduledAt)
+        const membership = await tx.roomMember.findFirst({
+          where: { appId, roomId, userId: senderId, leftAt: null },
         })
-        if (exists) {
-          if (exists.roomId !== room.id || exists.senderId !== request.currentUser!.id)
-            badRequest('externalId 已被其他房间消息使用')
-          return { data: { ...exists, sender: publicUser(request.currentUser!) }, meta: { created: false } }
+        if (!membership || (membership.presenceUntil && membership.presenceUntil.getTime() <= Date.now()))
+          forbidden('只有当前房间成员可以发送消息')
+        const attributes = jsonObject(request.body.attributes)
+        if (room.micLimit) {
+          const type = attributes.type ?? 'text'
+          if (type !== 'text' && type !== 'reaction') badRequest('房间只支持文字和表情')
+          if (type === 'reaction' && !request.tenant.options.reactions.includes(text.trim()))
+            badRequest('不支持该表情')
+          if (type === 'text' && Array.from(new Intl.Segmenter().segment(text.trim())).length > request.tenant.options.textLimit)
+            badRequest(`房间文字最多 ${request.tenant.options.textLimit} 字`)
+          attributes.type = type
         }
-      }
-      const message = await prisma.roomMessage.create({
-        data: {
-          appId: request.appContext.id,
-          externalId,
-          roomId: room.id,
-          senderId: request.currentUser!.id,
-          body: text,
-          attributes: jsonObject(request.body?.attributes) as Prisma.InputJsonValue,
-        },
+        if (externalId) {
+          const exists = await tx.roomMessage.findUnique({
+            where: { appId_externalId: { appId, externalId } },
+          })
+          if (exists) {
+            if (exists.roomId !== roomId || exists.senderId !== senderId)
+              badRequest('externalId 已被其他房间消息使用')
+            return { message: exists, created: false }
+          }
+        }
+        const message = await tx.roomMessage.create({
+          data: {
+            appId,
+            externalId,
+            roomId,
+            senderId,
+            body: text.trim(),
+            attributes: attributes as Prisma.InputJsonValue,
+          },
+        })
+        return { message, created: true }
       })
-      return reply
-        .code(201)
-        .send({ data: { ...message, sender: publicUser(request.currentUser!) }, meta: { created: true } })
+      if (created)
+        publish({
+          appId,
+          actor: senderId,
+          channel: 'rooms',
+          type: 'room.message.created',
+          data: { roomId, messageId: message.id },
+        })
+      const sender = {
+        ...publicUser(request.currentUser!),
+        avatarFrame: await equippedAvatarFrame(appId, senderId),
+      }
+      return reply.code(created ? 201 : 200).send({ data: { ...message, sender }, meta: { created } })
     },
   )
 
@@ -770,8 +901,9 @@ export default async function roomRoutes(app: FastifyInstance) {
           }),
         ),
       )
-      const enriched = await Promise.all(
-        conversations.map((conversation) => conversationWithMembers(request.appContext.id, conversation)),
+      const members = await conversationMembers(
+        request.appContext.id,
+        conversations.map((row) => row.id),
       )
       const unreadCounts =
         request.query.includeState === 'true'
@@ -794,8 +926,9 @@ export default async function roomRoutes(app: FastifyInstance) {
             )
           : []
       return {
-        data: enriched.map((conversation, index) => ({
+        data: conversations.map((conversation, index) => ({
           ...conversation,
+          members: members.get(conversation.id) ?? [],
           lastMessage: lastMessages[index] ? presentDirectMessage(lastMessages[index]!) : null,
           ...(request.query.includeState === 'true'
             ? {
@@ -985,7 +1118,13 @@ export default async function roomRoutes(app: FastifyInstance) {
         request.body ?? {},
       )
       return reply.code(result.created ? 201 : 200).send({
-        data: { ...presentDirectMessage(result.message), sender: publicUser(request.currentUser!) },
+        data: {
+          ...presentDirectMessage(result.message),
+          sender: {
+            ...publicUser(request.currentUser!),
+            avatarFrame: await equippedAvatarFrame(request.appContext.id, request.currentUser!.id),
+          },
+        },
         meta: { created: result.created },
       })
     },
@@ -1020,9 +1159,10 @@ export async function attachRoomReservationState<T extends { id: string; isPaid:
     prisma.user.findMany({
       where: { appId, id: { in: [...new Set(rooms.map((room) => room.hostId))] }, deletedAt: null },
     }),
-    prisma.roomMember.findMany({
+    prisma.roomMember.groupBy({
+      by: ['roomId', 'role'],
       where: { appId, roomId: { in: roomIds }, leftAt: null },
-      select: { roomId: true },
+      _count: true,
     }),
   ])
   const users = reservations.length
@@ -1031,10 +1171,20 @@ export async function attachRoomReservationState<T extends { id: string; isPaid:
       })
     : []
   const userMap = new Map(users.map((user) => [user.id, publicUser(user)]))
-  const hostMap = new Map(hosts.map((host) => [host.id, publicUser(host)]))
+  const frames = await equippedAvatarFrames(
+    appId,
+    hosts.map((host) => host.id),
+  )
+  const hostMap = new Map(
+    hosts.map((host) => [host.id, { ...publicUser(host), avatarFrame: frames.get(host.id) ?? null }]),
+  )
   const memberCounts = new Map<string, number>()
-  for (const member of activeMembers)
-    memberCounts.set(member.roomId, (memberCounts.get(member.roomId) ?? 0) + 1)
+  const micCounts = new Map<string, number>()
+  for (const member of activeMembers) {
+    memberCounts.set(member.roomId, (memberCounts.get(member.roomId) ?? 0) + member._count)
+    if (member.role === 'host' || member.role === 'speaker')
+      micCounts.set(member.roomId, (micCounts.get(member.roomId) ?? 0) + member._count)
+  }
   const reservationMap = new Map<
     string,
     Array<{
@@ -1071,8 +1221,13 @@ export async function attachRoomReservationState<T extends { id: string; isPaid:
     return {
       ...room,
       host: hostMap.get(room.hostId) ?? null,
+      micCount: micCounts.get(room.id) ?? 0,
+      listenerCount: memberCount - (micCounts.get(room.id) ?? 0),
       onlineCount:
-        typeof displayCount === 'number' && Number.isInteger(displayCount) && displayCount >= 0
+        (!('micLimit' in room) || !room.micLimit) &&
+        typeof displayCount === 'number' &&
+        Number.isInteger(displayCount) &&
+        displayCount >= 0
           ? Math.max(memberCount, displayCount)
           : memberCount,
       reservations: roomReservations,
@@ -1089,14 +1244,15 @@ function optionalRoomTopic(value: string | null | undefined): string | null {
   return topic
 }
 
-export function roomResponse<T extends { activeHostKey: string | null; tags: unknown }>(
+export function roomResponse<T extends { activeHostKey: string | null; tags: unknown; topic: string | null; settings: unknown; micLimit?: number | null }>(
   room: T,
-): Omit<T, 'activeHostKey'> & { tags: unknown[] } {
-  const { activeHostKey: _, ...response } = room
+) {
+  const { activeHostKey: _, settings, tags, ...response } = room
   return {
     ...response,
-    tags: Array.isArray(room.tags) ? room.tags : [],
-    ...('settings' in response ? { settings: publicRoomSettings(response.settings) } : {}),
+    tags: Array.isArray(tags) ? tags : [],
+    roomKind: roomKind(room),
+    settings: publicRoomSettings(settings),
   }
 }
 
@@ -1173,13 +1329,6 @@ async function activeRoomMember(appId: string, roomId: string, userId: string) {
   return member
 }
 
-async function hostManagedRoom(appId: string, roomId: string, userId: string) {
-  const room = await getRoom(appId, roomId)
-  if (room.hostId !== userId) forbidden('只有房主可以管理上麦用户')
-  if (room.status !== 'active') badRequest('房间已结束')
-  return room
-}
-
 export function hasMutualFollow(
   relations: Array<{ followerId: string; followingId: string }>,
   firstUserId: string,
@@ -1243,16 +1392,31 @@ async function findDirectConversation(appId: string, firstUserId: string, second
 }
 
 async function conversationWithMembers<T extends { id: string }>(appId: string, conversation: T) {
+  const members = await conversationMembers(appId, [conversation.id])
+  return { ...conversation, members: members.get(conversation.id) ?? [] }
+}
+
+async function conversationMembers(appId: string, conversationIds: string[]) {
   const memberships = await prisma.conversationMember.findMany({
-    where: { appId, conversationId: conversation.id },
+    where: { appId, conversationId: { in: conversationIds } },
     orderBy: { joinedAt: 'asc' },
   })
-  const users = await prisma.user.findMany({
-    where: { appId, id: { in: memberships.map((item) => item.userId) }, deletedAt: null },
-  })
-  const userMap = new Map(users.map((user) => [user.id, publicUser(user)]))
-  return {
-    ...conversation,
-    members: memberships.map((member) => ({ ...member, user: userMap.get(member.userId) ?? null })),
+  const userIds = [...new Set(memberships.map((member) => member.userId))]
+  const [users, frames] = await Promise.all([
+    prisma.user.findMany({ where: { appId, id: { in: userIds }, deletedAt: null } }),
+    equippedAvatarFrames(appId, userIds),
+  ])
+  const userMap = new Map(
+    users.map(
+      (user) => [user.id, { ...publicUser(user), avatarFrame: frames.get(user.id) ?? null }] as const,
+    ),
+  )
+  const members = memberships.map((member) => ({ ...member, user: userMap.get(member.userId) ?? null }))
+  const grouped = new Map<string, typeof members>()
+  for (const member of members) {
+    const list = grouped.get(member.conversationId)
+    if (list) list.push(member)
+    else grouped.set(member.conversationId, [member])
   }
+  return grouped
 }

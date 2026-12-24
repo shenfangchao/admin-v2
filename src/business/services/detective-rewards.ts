@@ -5,6 +5,7 @@ export const DETECTIVE_KEY = 'great-detective'
 export const DETECTIVE_REWARD_SECONDS = 7 * 24 * 3600
 export const DETECTIVE_REWARD_THRESHOLD = 80
 const rule = {
+  key: 'detective',
   requestId: 'great-detective-reward-v2',
   threshold: DETECTIVE_REWARD_THRESHOLD,
   durationSeconds: DETECTIVE_REWARD_SECONDS,

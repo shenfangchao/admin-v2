@@ -1,0 +1,38 @@
+<% const o=optionForm.options %>
+<form method="post" action="/admin/modules/<%= key %>">
+  <%- include('fields') %>
+  <input type="hidden" name="optionVersion" value="<%= optionForm.version %>">
+  <% if(key==='rooms'){ %>
+    <h3>麦位与互动</h3>
+    <label>新房麦位数（含房主，0 沿用无固定麦位模式）<input name="limit" type="number" min="0" required value="<%= o.limit %>"></label>
+    <label><input type="checkbox" name="muted" <%= o.muted?'checked':'' %>>房主和上麦成员默认静音</label>
+    <label>固定麦位房间文字上限<input name="textLimit" type="number" min="1" max="500" required value="<%= o.textLimit %>"></label>
+    <label>互动表情（空格分隔，留空禁用）<input name="reactions" value="<%= o.reactions.join(' ') %>"></label>
+  <% }else if(key==='profile'){ %>
+    <h3>语音功能</h3>
+    <label><input type="checkbox" name="voiceIntro" <%= o.voiceIntro?'checked':'' %>>语音介绍</label>
+    <label><input type="checkbox" name="recordings" <%= o.recordings?'checked':'' %>>个人录音</label>
+    <h3>只读游客额外权限</h3>
+    <% for(const [name,label] of Object.entries({guestFavorites:'收藏及取消收藏用户',guestRecommendations:'查询地点推荐',guestTicket:'申请实时连接票据'})){ %>
+      <label><input type="checkbox" name="<%= name %>" <%= o[name]?'checked':'' %>><%= label %></label>
+    <% } %>
+  <% }else if(key==='places'){ %>
+    <h3>允许新增的点评等级（保留历史评价）</h3>
+    <% for(const r of optionForm.ratings){ %>
+      <label><input type="checkbox" name="<%= r %>" <%= o.ratings.includes(r)?'checked':'' %>><%= r %></label>
+    <% } %>
+  <% }else if(key==='games'){ const v=optionForm.values %>
+    <% for(const {key:k,name,threshold,max,step} of optionForm.rewards){ %>
+      <h3><%= name %> 达标奖励</h3>
+      <label>头像框<select name="<%= k %>">
+        <option value="legacy">兼容旧规则（商城排序首位）</option>
+        <option value="off" <%= v[k]==='off'?'selected':'' %>>关闭</option>
+        <% if(v[k]&&!['legacy','off'].includes(v[k])&&!optionForm.products.some(p=>p.id===v[k])){ %><option selected value="">原商品不可用，请重新选择</option><% } %>
+        <% for(const p of optionForm.products){ %><option value="<%= p.id %>" <%= v[k]===p.id?'selected':'' %>><%= p.name %>（<%= p.code %>）</option><% } %>
+      </select></label>
+      <label>达标分数<input name="<%= k %>Score" type="number" min="<%= step %>" step="<%= step %>" max="<%= max %>" required value="<%= v[k+'Score']??threshold %>"></label>
+      <label>奖励天数<input name="<%= k %>Days" type="number" min="1" max="24855" required value="<%= v[k+'Days']??7 %>"></label>
+    <% } %>
+  <% } %>
+  <button name="action" value="options" class="primary">保存扩展规则</button>
+</form>

@@ -1,3 +1,5 @@
+import { readOptions } from './module-options.js'
+import { saveSupportOptions, supportOptions } from './support.js'
 import { editRecord } from './admin-edit.js'
 import { changeCalls } from './admin-calls.js'
 import { Prisma } from '@prisma/client'
@@ -26,6 +28,7 @@ import {
   updateUser,
   signupConfig,
   stepNames,
+  checkSignupMedia,
   textField,
 } from './accounts.js'
 import { FormError } from './catalog.js'
@@ -66,6 +69,7 @@ export async function managementData(
       OR: grid.q
         ? [
             { displayName: term },
+            { username: term },
             { id: term },
             ...(!viewer ? [{ identities: { some: { provider: { not: 'apple' }, subject: term } } }] : []),
           ]
@@ -91,7 +95,8 @@ export async function managementData(
     })
     for (const user of users)
       for (const identity of user.identities) {
-        if (viewer || identity.provider === 'apple') identity.subject = '已隐藏'
+        if (identity.provider === 'guest') identity.subject = '游客'
+        else if (viewer || identity.provider === 'apple') identity.subject = '已隐藏'
       }
     const child = grid.child('logins', '昵称或登录方式')
     const keyword = contains(child.q)
@@ -175,7 +180,7 @@ export async function managementData(
       ...grid.range(await db.ticket.count({ where })),
     })
     if (viewer) for (const row of rows) row.contact = null
-    return { rows }
+    return { rows, support: await supportOptions(db, appId) }
   }
   throw new FormError(404, '管理模块不存在')
 }
@@ -205,6 +210,7 @@ export async function manage(
       'create',
       'suspend',
       'activate',
+      'supportOptions',
       'signup',
       'publish',
     ].includes(action) &&
@@ -275,7 +281,14 @@ export async function manage(
       )
         throw new FormError(422, '请检查标签及最少选择数')
       const steps = Object.keys(stepNames).filter((name) => body[name] === 'on')
+      if (steps.includes('voiceIntroId') && !(await readOptions(tx, appId)).voiceIntro)
+        throw new FormError(422, '请先开启语音介绍')
+      checkSignupMedia(steps, enabled.includes('media'), mediaRule)
       const data = {
+        guestLogin: body.guestLogin === 'on',
+        guestReadOnly: body.guestReadOnly !== 'off',
+        recoveryEnabled: body.recoveryEnabled === 'on',
+        enforceOnboarding: body.enforceOnboarding === 'on',
         registration: body.registration === 'on',
         email: body.email === 'on',
         steps,
@@ -357,6 +370,10 @@ export async function manage(
     const privacyPolicy = textField(body.privacyPolicy, 200000)
     await tx.legalDocument.create({ data: { appId, locale, revision, userAgreement, privacyPolicy } })
     return { action, locale, revision }
+  }
+  if (key === 'moderation' && action === 'supportOptions') {
+    await saveSupportOptions(tx, appId, body)
+    return { action }
   }
   if (key === 'moderation') {
     const id = textField(body.id, 36)

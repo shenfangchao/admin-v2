@@ -85,7 +85,7 @@ export default async function placeComments(app: FastifyInstance) {
       const item =
         target === 'notes'
           ? await prisma.content.findFirst({
-              where: { ...visibleNotes(appId, blocked), id },
+              where: { ...visibleNotes(appId, blocked, userId, request.tenant.rules.places), id },
               select: { id: true, authorId: true },
             })
           : await prisma.discoverItem.findFirst({
@@ -118,7 +118,7 @@ export default async function placeComments(app: FastifyInstance) {
         const data = { commentCount: { increment: 1 } }
         const updated =
           target === 'notes'
-            ? await tx.content.updateMany({ where: { ...visibleNotes(appId, blocked), id }, data })
+            ? await tx.content.updateMany({ where: { ...visibleNotes(appId, blocked, userId, request.tenant.rules.places), id }, data })
             : await tx.discoverItem.updateMany({ where: { ...placeFilter(appId, {}), id }, data })
         if (!updated.count) notFound('评论对象不可用')
         const created = await tx.comment.create({

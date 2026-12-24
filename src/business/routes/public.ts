@@ -1,3 +1,4 @@
+import recordings from './recordings.js'
 import placeActions from './place-actions.js'
 import placeProfiles from './place-profiles.js'
 import groups from './groups.js'
@@ -28,6 +29,7 @@ import searchRoutes from './search.js'
 import referralRoutes from './referrals.js'
 
 export default async function publicRoutes(app: FastifyInstance) {
+  await app.register(recordings)
   await app.register(places, { prefix: '/places' })
   await app.register(placeRelations)
   await app.register(placeProfiles)

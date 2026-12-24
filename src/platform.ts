@@ -1,3 +1,4 @@
+import { moduleOptions, publicOptionKeys } from './module-options.js'
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { digest, token } from './auth.js'
 
@@ -115,6 +116,7 @@ export async function bootstrap(db: PrismaClient, publicId: string, key: string)
           name: true,
           locale: true,
           revision: true,
+          appSettingByAppId: { where: { key: { in: publicOptionKeys } }, select: { key: true, value: true } },
           features: {
             where: { enabled: true },
             select: { key: true, config: true },
@@ -126,8 +128,10 @@ export async function bootstrap(db: PrismaClient, publicId: string, key: string)
   )
   if (!app || app.publicId !== publicId) return null
   const active = app.features.filter((row) => Object.hasOwn(features, row.key))
+  const { appSettingByAppId, ...data } = app
   return {
-    ...app,
+    ...data,
+    options: moduleOptions(appSettingByAppId),
     features: active.map((row) => row.key),
     rules: Object.fromEntries(active.map((row) => [row.key, ruleFor(row.key, row.config)])),
   }

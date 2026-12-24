@@ -1,3 +1,4 @@
+import { shopTerms } from '../services/shop-terms.js'
 import type { FastifyInstance } from 'fastify'
 import { equippedGoods } from '../services/virtual-goods.js'
 import { prisma } from '../lib/prisma.js'
@@ -41,7 +42,11 @@ export default async function shopRoutes(app: FastifyInstance) {
       const owned = inventory.find((item) => item.productId === product.id)
       return {
         ...product,
-        owned: Boolean(owned),
+        ...shopTerms(product.attributes),
+        owned: Boolean(owned && inventoryIsValid(owned, now)),
+        inventoryItemId: owned?.id ?? null,
+        expiresAt: owned?.expiresAt ?? null,
+        expired: Boolean(owned && !inventoryIsValid(owned, now)),
         equipped: Boolean(
           owned && inventoryIsValid(owned, now) && equipment.some((e) => e.inventoryItemId === owned.id),
         ),
@@ -82,7 +87,16 @@ export default async function shopRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post<{ Body: { productId: string; requestId: string; expectedPrice?: string } }>(
+  app.post<{
+    Body: {
+      productId: string
+      requestId: string
+      expectedPrice?: string
+      termId?: string
+      durationSeconds?: number
+      renew?: boolean
+    }
+  }>(
     '/orders',
     {
       schema: {
@@ -91,6 +105,9 @@ export default async function shopRoutes(app: FastifyInstance) {
           required: ['productId', 'requestId'],
           additionalProperties: false,
           properties: {
+            termId: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,48}$' },
+            durationSeconds: { type: 'integer', minimum: 1, maximum: 2147483647 },
+            renew: { type: 'boolean' },
             expectedPrice: { type: 'string', pattern: '^\\d{1,16}(\\.\\d{1,2})?$' },
             productId: { type: 'string', format: 'uuid' },
             requestId: { type: 'string', minLength: 8, maxLength: 64, pattern: '^[a-zA-Z0-9_-]+$' },
@@ -105,6 +122,9 @@ export default async function shopRoutes(app: FastifyInstance) {
         request.body.productId,
         request.body.requestId,
         request.body.expectedPrice,
+        request.body.durationSeconds,
+        request.body.renew,
+        request.body.termId,
       )
       return reply.code(result.idempotent ? 200 : 201).send({ data: serialize(result), meta: {} })
     },

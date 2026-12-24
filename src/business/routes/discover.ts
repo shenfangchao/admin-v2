@@ -69,15 +69,10 @@ export default async function discoverRoutes(app: FastifyInstance, options: Disc
         appId: request.appContext.id,
         deletedAt: null,
         status: 'published',
-        ...kindFilter(options.mode, request.query.kind),
-        ...(feed === 'following'
-          ? {
-              AND: [
-                { kind: { not: 'geo_place' } },
-                { ownerId: { in: follows.map((follow) => follow.followingId) } },
-              ],
-            }
-          : {}),
+        AND: [
+          kindFilter(options.mode, request.query.kind),
+          ...(feed === 'following' ? [{ ownerId: { in: follows.map((follow) => follow.followingId) } }] : []),
+        ],
         ...(ownerFilter ? { ownerId: ownerFilter } : {}),
         ...(request.query.section ? { section: request.query.section } : {}),
         ...(q
@@ -756,7 +751,7 @@ async function ensureItem(appId: string, id: string, mode: DiscoverRouteOptions[
   return item
 }
 
-function kindFilter(
+export function kindFilter(
   mode: DiscoverRouteOptions['mode'],
   requestedKind?: string,
 ): Prisma.DiscoverItemWhereInput {

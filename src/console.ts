@@ -1,3 +1,5 @@
+import { optionForm, saveOptions, readOptions } from './module-options.js'
+import { checkSignupMedia, signupConfig } from './accounts.js'
 import { mediaVersion } from './admin-edit.js'
 import { callsPanel } from './admin-calls.js'
 import { inboxPanel, saveInboxRule, sendInbox } from './admin-inbox.js'
@@ -73,6 +75,7 @@ const actions: Record<string, string> = {
   'media.upload': '上传共享媒体',
   'media.delete': '删除媒体',
   'policy.publish': '发布协议',
+  'moderation.supportOptions': '配置客服分类和举报原因',
   'moderation.resolved': '解决工单',
   'moderation.pending': '重新打开工单',
   'moderation.dismissed': '驳回工单',
@@ -84,6 +87,7 @@ const actions: Record<string, string> = {
   'settings.update': '发布配置',
   'navigation.update': '调整导航',
   'module.update': '发布规则',
+  'module.options': '保存扩展规则',
 }
 function deny(): never {
   throw new FormError(403, '当前账号没有此操作权限')
@@ -232,7 +236,7 @@ async function publish(tx: Tx, ctx: Context, page: string, key: string, body: Bo
   let locale = app.locale
   if (page === 'settings') {
     enabled = selected(body.features)
-    checkDependencies(enabled)
+    checkDependencies(enabled, ctx.enabled)
     name = field(body.name, 80)
     locale = field(body.locale, 24)
     if (!Object.hasOwn(locales, locale)) throw new FormError(422, '默认语言无效')
@@ -259,13 +263,22 @@ async function publish(tx: Tx, ctx: Context, page: string, key: string, body: Bo
   }
   const rows = keys.map((k) => {
     const previous = app.features.find((f) => f.key === k)
-    let value = ruleFor(k, previous?.config)
+    const config = previous?.config
+    const fields = config && typeof config === 'object' && !Array.isArray(config) ? config : {}
+    let value = ruleFor(k, config)
     if (page === 'module' && key === k) {
       value = field(body.value, 32)
       if (!Object.hasOwn(catalog[k].choices, value)) throw new FormError(422, '规则值无效')
     }
-    return { key: k, enabled: enabled.includes(k), config: { value } }
+    // 导航和开关不应重写规则，也保留旧版别名及扩展字段。
+    const next = page === 'module' && key === k ? { ...fields, value } : config ?? { value }
+    return { key: k, enabled: enabled.includes(k), config: next }
   })
+  if (enabled.includes('profile') && (page === 'settings' || key === 'media')) {
+    const cfg = await signupConfig(tx, appId)
+    const media = rows.find(row => row.key === 'media')
+    checkSignupMedia(cfg.steps, !!media?.enabled, ruleFor('media', media?.config))
+  }
   const revision = app.revision + 1
   const changed = await tx.app.updateMany({
     where: { id: appId, revision: app.revision },
@@ -274,12 +287,13 @@ async function publish(tx: Tx, ctx: Context, page: string, key: string, body: Bo
   if (!changed.count) conflict()
   for (const row of rows) {
     const old = app.features.find((f) => f.key === row.key)
+    if (page === 'navigation' || (page === 'module' && key !== row.key)) continue
     if (old && old.enabled === row.enabled && JSON.stringify(old.config) === JSON.stringify(row.config))
       continue
     await tx.appFeature.upsert({
       where: { appId_key: { appId, key: row.key } },
       create: { appId, ...row },
-      update: { enabled: row.enabled, config: row.config },
+      update: page === 'settings' ? { enabled: row.enabled } : { config: row.config },
     })
   }
   await tx.appConfigRevision.create({
@@ -576,6 +590,7 @@ export function consoleRoutes(admin: FastifyInstance, db: PrismaClient) {
           if (key === 'places' && Object.hasOwn(placePages, grid.resource)) {
             const panel = await placePanel(db, appId, grid)
             return reply.viewAsync('places.ejs', {
+              allowedRatings: (await readOptions(db, appId)).ratings,
               ...layout(req, ctx, page),
               key,
               grid,
@@ -685,6 +700,7 @@ export function consoleRoutes(admin: FastifyInstance, db: PrismaClient) {
       const value = key ? ruleFor(key, ctx.app.features.find((row) => row.key === key)?.config) : ''
       return reply.viewAsync('console.ejs', {
         ...layout(req, ctx, page),
+        optionForm: page === 'module' && ctx.manager ? await optionForm(db, ctx.app.id, key) : null,
         key,
         value,
         members,
@@ -699,7 +715,11 @@ export function consoleRoutes(admin: FastifyInstance, db: PrismaClient) {
     if (page === 'dashboard' || page === 'audit') continue
     admin.post<{ Params: { key?: string }; Body: Body; Querystring: Query }>(
       path,
-      { bodyLimit: page === 'manage' ? 5000000 : 16384 },
+      {
+        bodyLimit: page === 'manage' ? 5000000 : 16384,
+        // 商品规格表含 20 行、每行 3 个字段。客户端上传仍沿用原限制。
+        config: page === 'manage' ? { multipartOptions: { limits: { fields: 96 } } } : {},
+      },
       async (req, reply) => {
         const { session, body } = req
         const key = req.params.key ?? ''
@@ -731,6 +751,12 @@ export function consoleRoutes(admin: FastifyInstance, db: PrismaClient) {
             )
               conflict()
             if (body.revision !== String(ctx.app.revision)) conflict()
+            if (page === 'module' && body.action === 'options') {
+              if (!ctx.manager) deny()
+              const detail = await saveOptions(tx, appId, key, body)
+              await tx.auditLog.create({ data: { appId, adminId, action: 'module.options', detail, requestId: req.id } })
+              return
+            }
             if (page === 'manage') {
               if (key === 'inbox') {
                 if (!ctx.manager) deny()
@@ -816,9 +842,10 @@ export function consoleRoutes(admin: FastifyInstance, db: PrismaClient) {
             data: { notificationId: notification.id },
           })
         }
+        if (page === 'settings' && session.appId) await loadPushRules(session.appId)
         if (page === 'manage') {
           if (key === 'realtime') return reply.redirect('/admin/manage/inbox' + savedQuery(req.query), 303)
-          if (key === 'push') await loadPushRules()
+          if (key === 'push' && session.appId) await loadPushRules(session.appId)
           const locale = key === 'policy' ? '&locale=' + encodeURIComponent(String(body.locale)) : ''
           return reply.redirect('/admin/manage/' + key + savedQuery(req.query) + locale, 303)
         }

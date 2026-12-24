@@ -20,8 +20,15 @@ import {
 } from './mine-party-engine.js'
 
 export const MINE_STATE_KEY = '_mineParty'
-export const isMineRoom = (room: { topic: string | null }) =>
-  room.topic?.trim().toLowerCase() === 'mine party'
+// 只有旧房间需要按原主题识别，首次修改时固定玩法。
+export function roomKind(room: { topic: string | null; settings: unknown; micLimit?: number | null }) {
+  const settings = roomSettings(room.settings)
+  if (settings._roomKind === 'standard' || room.micLimit) return 'standard'
+  if (settings._roomKind === 'mine-party' || settings._roomKind === 'pool-master') return settings._roomKind
+  if (settings[MINE_STATE_KEY] || room.topic?.trim().toLowerCase() === 'mine party') return 'mine-party'
+  return room.topic?.trim().toLowerCase() === 'pool master' ? 'pool-master' : 'standard'
+}
+export const isMineRoom = (room: Parameters<typeof roomKind>[0]) => roomKind(room) === 'mine-party'
 export type MineState = {
   version: 1
   id: string
@@ -39,7 +46,7 @@ export function roomSettings(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 export function publicRoomSettings(value: unknown) {
-  const { [MINE_STATE_KEY]: _private, ...safe } = roomSettings(value)
+  const { [MINE_STATE_KEY]: _private, _roomKind: _kind, ...safe } = roomSettings(value)
   return safe
 }
 export function newMineState(mode: MineState['mode'], now: number): MineState {
@@ -72,6 +79,7 @@ async function saveState(tx: Prisma.TransactionClient, room: Room, state: MineSt
     data: {
       settings: {
         ...roomSettings(room.settings),
+        _roomKind: 'mine-party',
         [MINE_STATE_KEY]: state,
       } as unknown as Prisma.InputJsonValue,
     },
@@ -81,7 +89,7 @@ async function lockRoom(tx: Prisma.TransactionClient, appId: string, roomId: str
   await tx.$queryRaw(Prisma.sql`SELECT id FROM rooms WHERE id = ${roomId} AND app_id = ${appId} FOR UPDATE`)
   const room = await tx.room.findFirst({ where: { id: roomId, appId, deletedAt: null } })
   if (!room) notFound('房间不存在')
-  if (!isMineRoom(room)) badRequest('该房间不是 Mine Party')
+  if (room.micLimit || !isMineRoom(room)) badRequest('该房间不是 Mine Party')
   if (room.status !== 'active') badRequest('房间已结束')
   return room
 }
@@ -151,6 +159,15 @@ async function advance(tx: Prisma.TransactionClient, room: Room, state: MineStat
     state.resultAt !== null &&
     now >= state.resultAt + 12000
   ) {
+    // 停用后仍完成已预留积分的结算，但定时任务不能开启下一局。
+    const active = await tx.app.count({
+      where: {
+        id: room.appId, active: true,
+        AND: ['profile', 'rooms', 'games'].map(key => ({ features: { some: { key, enabled: true } } })),
+        leaderboardByAppId: { some: { key: MINE_PARTY_KEY, active: true, source: 'score' } },
+      },
+    })
+    if (!active) return state
     await clearMineSides(tx, room)
     state = newMineState('demo', now)
   }
@@ -344,7 +361,8 @@ async function publicState(tx: Prisma.TransactionClient, room: Room, state: Mine
 }
 
 export async function minePartyHostRoom(appId: string, userId: string) {
-  await requireLeaderboard(appId, MINE_PARTY_KEY)
+  const board = await requireLeaderboard(appId, MINE_PARTY_KEY)
+  if (board.source !== 'score') badRequest('Mine Party 必须配置为积分排行榜')
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM User WHERE appId = ${appId} AND id = ${userId} FOR UPDATE`)
     const existing = await tx.room.findFirst({
@@ -372,7 +390,7 @@ export async function minePartyHostRoom(appId: string, userId: string) {
         activeHostKey: userId,
         name: `${user.displayName}'s Mine Party`,
         topic: 'Mine Party',
-        settings: { [MINE_STATE_KEY]: state } as unknown as Prisma.InputJsonValue,
+        settings: { _roomKind: 'mine-party', [MINE_STATE_KEY]: state } as unknown as Prisma.InputJsonValue,
       },
     })
     await tx.roomMember.create({
@@ -427,9 +445,13 @@ export function startMinePartyClock(logError: (error: unknown) => void) {
     busy = true
     try {
       const rooms = await prisma.room.findMany({
-        where: { status: 'active', deletedAt: null, topic: { equals: 'Mine Party' } },
+        where: { status: 'active', deletedAt: null, OR: [
+          { topic: { equals: 'Mine Party' } },
+          { settings: { path: '$._roomKind', equals: 'mine-party' } },
+        ] },
       })
       for (const room of rooms) {
+        if (!isMineRoom(room)) continue
         const saved = storedState(room)
         if (!saved || saved.mode !== 'demo') continue
         // 没有观众时不循环产生新局；已预留积分的当前局仍推进到结算。
@@ -444,7 +466,11 @@ export function startMinePartyClock(logError: (error: unknown) => void) {
           async (tx) => {
             const locked = await lockRoom(tx, room.appId, room.id)
             const state = storedState(locked)
-            if (state) await saveState(tx, locked, await advance(tx, locked, state, Date.now()))
+            if (state) {
+              const finished = state.phase === 'result' && state.settled
+              const next = await advance(tx, locked, state, Date.now())
+              if (!finished || next !== state) await saveState(tx, locked, next)
+            }
           },
           { timeout: 15000 },
         )

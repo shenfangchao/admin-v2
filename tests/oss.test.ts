@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { PrismaClient } from '@prisma/client'
 import { randomUUID, createHash } from 'node:crypto'
@@ -53,8 +54,15 @@ test('媒体跨应用隔离、去重、回滚回收和最后引用删除', async
   assert.equal(await db.mediaBlob.count({ where: { appId: a.id } }), 0)
   const orphan = await db.mediaCleanup.findFirstOrThrow({ where: { appId: a.id, objectKey: { not: key } } })
   await db.mediaCleanup.update({ where: { objectKey: orphan.objectKey }, data: { dueAt: new Date(0) } })
-  await cleanObjects(db)
-  assert.equal(await db.mediaCleanup.count({ where: { appId: { in: [a.id, b.id] } } }), 0)
+  // 并行测试中的删除请求也会领取清理任务，等待持有租约的进程完成。
+  const pending = () => db.mediaCleanup.count({ where: { appId: { in: [a.id, b.id] } } })
+  const deadline = Date.now() + 3000
+  do {
+    await cleanObjects(db)
+    if (!(await pending())) break
+    await delay(30)
+  } while (Date.now() < deadline)
+  assert.equal(await pending(), 0)
   for (const name of [key, orphan.objectKey])
     await assert.rejects(readObject(a.id, name, 0, bytes.length - 1, bytes.length))
   await db.app.deleteMany({ where: { id: { in: [a.id, b.id] } } })

@@ -3,10 +3,10 @@ import { visibleMessageFilter } from './direct-messages.js'
 import { blockedUserIds } from './user-blocks.js'
 
 // 仅读取已有业务表。同步角标时不推进已读位置，也不触发每日奖励提醒。
-export async function unreadCounts(appId: string, userId: string) {
+export async function unreadCounts(appId: string, userId: string, features: string[]) {
   const blocked = await blockedUserIds(appId, userId)
   return prisma.$transaction(async (tx) => {
-    const memberships = await tx.conversationMember.findMany({
+    const memberships = !features.includes('direct') ? [] : await tx.conversationMember.findMany({
       where: {
         appId,
         userId,
@@ -19,7 +19,7 @@ export async function unreadCounts(appId: string, userId: string) {
       },
       select: { conversationId: true, lastReadAt: true },
     })
-    const states = await tx.conversationState.findMany({ where: { appId, userId } })
+    const states = !memberships.length ? [] : await tx.conversationState.findMany({ where: { appId, userId } })
     const byId = new Map(states.map((state) => [state.conversationId, state]))
     const conversations = memberships.filter((row) => !byId.get(row.conversationId)?.hiddenAt)
     const direct = conversations.length
@@ -36,7 +36,7 @@ export async function unreadCounts(appId: string, userId: string) {
           },
         })
       : 0
-    const cursors = await tx.chatGroupMember.findMany({
+    const cursors = !features.includes('groups') ? [] : await tx.chatGroupMember.findMany({
       where: { userId, group: { appId, status: 'active' } },
       select: { groupId: true, readSeq: true },
     })

@@ -3,6 +3,8 @@ import type { Prisma } from '@prisma/client'
 import { badRequest } from '../lib/errors.js'
 import { pagination } from '../lib/http.js'
 import { prisma } from '../lib/prisma.js'
+import { profileFilter } from '../services/social-common.js'
+import { kindFilter } from './discover.js'
 import { publicUser } from '../lib/dto.js'
 import { serialize } from '../lib/serialize.js'
 import { blockedUserIds } from '../services/user-blocks.js'
@@ -41,7 +43,8 @@ export default async function searchRoutes(app: FastifyInstance) {
 
       const [people, rooms, discover] = await Promise.all([
         wants('people')
-          ? searchPeople(request.appContext.id, q, excludedUserIds, skip, pageSize)
+          ? searchPeople(request.appContext.id, q, excludedUserIds, skip, pageSize,
+              profileFilter(request.appContext.id, request.currentUser!.id, request.tenant.rules.profile))
           : emptySection(),
         wants('rooms')
           ? searchRooms(request.appContext.id, q, excludedUserIds, request.currentUser?.id, skip, pageSize)
@@ -82,8 +85,9 @@ function emptySection() {
   return Promise.resolve({ items: [] as unknown[], total: 0 })
 }
 
-async function searchPeople(appId: string, q: string, excludedUserIds: string[], skip: number, take: number) {
+async function searchPeople(appId: string, q: string, excludedUserIds: string[], skip: number, take: number, scope: Prisma.UserWhereInput) {
   const where: Prisma.UserWhereInput = {
+    AND: [scope],
     appId,
     status: 'active',
     deletedAt: null,
@@ -161,10 +165,10 @@ async function searchDiscover(
 ) {
   const where: Prisma.DiscoverItemWhereInput = {
     appId,
-    kind: { not: 'geo_place' },
     status: 'published',
     deletedAt: null,
     AND: [
+      kindFilter(undefined),
       {
         OR: [
           { title: { contains: q } },

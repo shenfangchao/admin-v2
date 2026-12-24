@@ -1,8 +1,12 @@
+import { readOptions } from './module-options.js'
+import { voiceCategories } from './profile-voice.js'
+import { lockActiveUsers } from './business/services/social-common.js'
 import { storeObject, readObject, releaseObjects } from './oss.js'
 import type { Prisma } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import type { FastifyReply } from 'fastify'
-import { FormError } from './catalog.js'
+import { FormError, ruleFor } from './catalog.js'
+import { onboardingStatus } from './accounts.js'
 
 type Tx = Prisma.TransactionClient
 import { randomUUID } from 'node:crypto'
@@ -11,6 +15,7 @@ export const mediaFields = {
   id: true,
   mime: true,
   size: true,
+  durationMs: true,
   shared: true,
   createdAt: true,
 }
@@ -22,6 +27,7 @@ export async function upload(
   file: unknown,
   rule: string,
   category = 'content',
+  voice?: { requestId?: string; durationMs?: number },
 ) {
   if (!Buffer.isBuffer(file) || file.length < 12) throw new FormError(422, '请提供 file 文件')
   let mime = ''
@@ -42,7 +48,21 @@ export async function upload(
   }
   if (!mime) throw new FormError(415, '文件格式不支持或音视频上传未开启')
   if (file.length > 8 * 1024 * 1024) throw new FormError(413, '单个文件最大 8 MiB')
+  if (voiceCategories.includes(category) && !mime.startsWith('audio/'))
+    throw new FormError(415, '录音只支持 M4A 和 WAV')
   const hash = createHash('sha256').update(file).digest('hex')
+  if (voice?.requestId && ownerId) {
+    await lockActiveUsers(tx, appId, [ownerId])
+    const existing = await tx.media.findUnique({
+      where: { appId_ownerId_voiceRequestId: { appId, ownerId, voiceRequestId: voice.requestId } },
+      select: { ...mediaFields, hash: true },
+    })
+    if (existing) {
+      const { hash: original, ...saved } = existing
+      if (hash !== original) throw new FormError(409, '本次上传编号已用于其他录音')
+      return saved
+    }
+  }
   await storeObject(tx, appId, hash, file, mime, category)
   const id = randomUUID()
   return tx.media.create({
@@ -55,21 +75,31 @@ export async function upload(
       ownerId,
       mime,
       size: file.length,
+      durationMs: voice?.durationMs,
+      voiceRequestId: voice?.requestId,
       shared: ownerId === null,
     },
     select: mediaFields,
   })
 }
 
-export async function removeMedia(tx: Tx, appId: string, id: string, ownerId?: string) {
+export async function removeMedia(
+  tx: Tx,
+  appId: string,
+  id: string,
+  ownerId?: string,
+  { keepReferenced = false } = {},
+) {
   const media = await tx.media.findFirst({
     where: { appId, id, ownerId },
-    include: { _count: true },
+    include: { _count: true, recording: { select: { id: true } } },
   })
   if (!media) throw new FormError(404, '媒体不存在')
+  if (keepReferenced && media.shared) return
   if (media._count.avatars) throw new FormError(409, '媒体仍被头像引用')
   const imageUrl = media.publicUrl
   if (
+    media.recording ||
     Object.values(media._count).some((n) => n > 0) ||
     (await tx.room.count({ where: { appId, coverUrl: imageUrl } })) ||
     (await tx.catalogProduct.count({ where: { appId, imageUrl } })) ||
@@ -82,8 +112,10 @@ export async function removeMedia(tx: Tx, appId: string, id: string, ownerId?: s
         attributes: { path: '$.__socialMessage.payload.mediaId', equals: id },
       },
     }))
-  )
+  ) {
+    if (keepReferenced) return
     throw new FormError(409, '媒体仍被业务记录引用')
+  }
   await tx.media.delete({ where: { id } })
   await releaseObjects(tx, appId, [media.hash])
 }
@@ -99,25 +131,55 @@ export async function readMedia(
   const where: Prisma.MediaWhereInput = { appId, id }
   if (ownerId) {
     const allowed: Prisma.MediaWhereInput[] = [{ ownerId }, { shared: true }]
-    const features = (await db.appFeature.findMany({ where: { appId, enabled: true } })).map((row) => row.key)
+    const enabled = await db.appFeature.findMany({ where: { appId, enabled: true } })
+    const features = enabled.map((row) => row.key)
+    const voiceScope = ruleFor('profile', enabled.find((row) => row.key === 'profile')?.config)
     if (features.includes('profile')) allowed.push({ avatars: { some: { appId, status: 'active' } } })
+    if (
+      features.includes('social') &&
+      features.includes('profile') &&
+      (voiceScope === 'all' || voiceScope === 'friends')
+    ) {
+      const options = await readOptions(db, appId)
+      // 未选中的历史录音仅本人可访问，除非同时作为个人介绍发布。
+      const visible: Prisma.UserWhereInput = {
+        appId,
+        status: 'active',
+        deletedAt: null,
+        userBlockByBlockerId: { none: { appId, blockedId: ownerId } },
+        userBlockByBlockedId: { none: { appId, blockerId: ownerId } },
+      }
+      if (voiceScope === 'friends') {
+        visible.userFollowByFollowerId = { some: { appId, followingId: ownerId } }
+        visible.userFollowByFollowingId = { some: { appId, followerId: ownerId } }
+      }
+      if (options.voiceIntro || options.recordings) allowed.push({
+        category: { in: voiceCategories },
+        status: 'active',
+        deletedAt: null,
+        OR: [
+          ...(options.voiceIntro ? [{ voiceIntros: { some: visible } }] : []),
+          ...(options.recordings ? [{ recording: { appId, selected: true, user: visible } }] : []),
+        ],
+      })
+    }
     if (features.includes('places')) {
+      const scope = ruleFor('places', enabled.find(row => row.key === 'places')?.config)
+      const { readableLists } = await import('./business/routes/place-lists.js')
       const { visibleNotes } = await import('./business/routes/place-notes.js')
       const { blockedUserIds } = await import('./business/services/user-blocks.js')
+      const blocked = await blockedUserIds(appId, ownerId)
+      allowed.push({ placeListCovers: { some: {
+        ...readableLists(appId, ownerId, blocked, scope), visibility: 'public',
+      } } })
       allowed.push({
         contentMediaByMediaId: {
-          some: { appId, contentIdRelation: visibleNotes(appId, await blockedUserIds(appId, ownerId)) },
+          some: { appId, contentIdRelation: visibleNotes(appId, blocked, ownerId, scope) },
         },
       })
     }
-    if (features.includes('places'))
-      allowed.push({ placeListCovers: { some: { appId, status: 'published', visibility: 'public' } } })
-    if (features.includes('content') || features.includes('places')) {
-      const kind = features.includes('content')
-        ? features.includes('places')
-          ? undefined
-          : { not: 'geo_note' }
-        : 'geo_note'
+    if (features.includes('content')) {
+      const kind = { not: 'geo_note' }
       allowed.push({
         contentMediaByMediaId: {
           some: {
@@ -147,10 +209,34 @@ export async function readMedia(
           },
         },
       })
-    if (features.includes('rooms'))
+    if (features.includes('rooms')) {
+      // 房间封面只授权房主本人上传的图片，不能靠填写别人的媒体地址公开私有文件。
+      const cover = await db.room.findFirst({
+        where: {
+          appId,
+          status: 'active',
+          deletedAt: null,
+          coverUrl: `/api/v2/media/${id}/content`,
+          hostIdRelation: {
+            status: 'active',
+            deletedAt: null,
+            userBlockByBlockerId: { none: { appId, blockedId: ownerId } },
+            userBlockByBlockedId: { none: { appId, blockerId: ownerId } },
+          },
+        },
+        select: { hostId: true },
+      })
+      if (cover)
+        allowed.push({
+          ownerId: cover.hostId,
+          mime: { startsWith: 'image/' },
+          status: 'active',
+          deletedAt: null,
+        })
       allowed.push({
         roomByAudioMediaId: { some: { appId, status: 'active', deletedAt: null, isPaid: false } },
       })
+    }
     if (features.includes('groups')) {
       const group = { appId, status: 'active', members: { some: { userId: ownerId } } }
       allowed.push({ groupAvatars: { some: group } })
@@ -179,9 +265,20 @@ export async function readMedia(
   }
   const file = await db.media.findFirst({
     where,
-    select: { size: true, mime: true, hash: true, blob: { select: { objectKey: true } } },
+    select: {
+      category: true,
+      ownerId: true,
+      size: true,
+      mime: true,
+      hash: true,
+      blob: { select: { objectKey: true } },
+    },
   })
   if (!file) throw new FormError(404, '媒体不存在')
+  if (ownerId && file.ownerId !== ownerId && voiceCategories.includes(file.category)) {
+    const viewer = await onboardingStatus(db, { appId, id: ownerId })
+    if (viewer.onboardingRequired) throw new FormError(403, '请先完成注册引导')
+  }
   const { size, hash } = file
   let start = 0,
     end = size - 1

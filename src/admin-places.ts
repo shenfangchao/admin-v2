@@ -1,3 +1,5 @@
+import { readOptions } from './module-options.js'
+import { saveSettingFields } from './settings-fields.js'
 import { type Tx, type Body, textField } from './accounts.js'
 import { contains, Grid, newest } from './grid.js'
 import { attachments } from './admin-media.js'
@@ -52,7 +54,7 @@ export async function placePanel(db: Tx, appId: string, grid: Grid) {
       select: { userId: true, place },
     })
     const notes = await db.placeNote.findMany({
-      where: { appId, content: { ...visibleNotes(appId), visibility: 'place', authorId: { in: ids } } },
+      where: { appId, content: { ...visibleNotes(appId, [], '', 'all'), visibility: 'place', authorId: { in: ids } } },
       select: { place, content: { select: { authorId: true } } },
     })
     const rows = users.map((user) => {
@@ -159,11 +161,7 @@ export async function createPlaceData(tx: Tx, appId: string, action: string, bod
     const value = parseRule({ enabled: body.enabled === 'on', visited: ids(body.visited), lists })
     await checkPlaces(tx, appId, value)
     const key = 'place_reset'
-    await tx.appSetting.upsert({
-      where: { appId_key: { appId, key } },
-      create: { appId, key, value },
-      update: { value },
-    })
+    await saveSettingFields(tx, appId, key, value)
     return { action, id: key }
   }
   const userId = textField(body.userId, 36)
@@ -194,7 +192,7 @@ export async function createPlaceData(tx: Tx, appId: string, action: string, bod
   const placeId = placeIds[0]
   const visitStatus = body.visitStatus === 'Visited' ? 'Visited' : 'Want to try'
   const rating = textField(body.rating, 16, true) || null
-  if (rating && (visitStatus !== 'Visited' || !['Disliked', 'Okay', 'Liked', 'Favorite'].includes(rating)))
+  if (rating && (visitStatus !== 'Visited' || !(await readOptions(tx, appId)).ratings.includes(rating)))
     throw new FormError(422, '请在已到访后选择有效评价')
   const keys = { appId, userId, placeId }
   if (action === 'saveVisit') {

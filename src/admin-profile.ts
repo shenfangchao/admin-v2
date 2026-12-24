@@ -70,7 +70,7 @@ export async function resetPassword(tx: Tx, appId: string, id: string, body: Bod
   if (!['email', 'phone'].includes(provider)) throw new FormError(422, '请选择邮箱或手机登录身份')
   const result = await tx.identity.updateMany({
     where: { appId, userId: id, provider },
-    data: { passwordHash: await hashPassword(password) },
+    data: { passwordHash: await hashPassword(password), recoveryHash: null },
   })
   if (!result.count) throw new FormError(404, '该登录身份不存在')
   await tx.userSession.updateMany({
@@ -114,7 +114,7 @@ export async function changeIdentity(tx: Tx, appId: string, userId: string, body
   const where = { appId_userId_provider: { appId, userId, provider } }
   const old = await tx.identity.findUnique({ where })
   if (old?.subject === subject) throw new FormError(422, '登录账号没有变化')
-  if (old) await tx.identity.update({ where, data: { subject } })
+  if (old) await tx.identity.update({ where, data: { subject, recoveryHash: null } })
   else {
     if (
       typeof body.newPassword !== 'string' ||
@@ -122,6 +122,7 @@ export async function changeIdentity(tx: Tx, appId: string, userId: string, body
       body.newPassword.length > 128
     )
       throw new FormError(422, '绑定新账号需要设置 8 至 128 位密码')
+    await tx.identity.deleteMany({ where: { appId, userId, provider: 'guest' } })
     await tx.identity.create({
       data: { appId, userId, provider, subject, passwordHash: await hashPassword(body.newPassword) },
     })

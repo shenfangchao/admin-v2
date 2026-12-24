@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma.js'
 import { badRequest, notFound } from '../lib/errors.js'
 import { pageMeta } from '../lib/http.js'
 import { blockedUserIds } from '../services/user-blocks.js'
-import { socialPagination } from '../services/social-common.js'
+import { profileFilter, socialPagination } from '../services/social-common.js'
 import { visibleNotes } from './place-notes.js'
 import { placeFilter, placeGallery, presentPlace } from './places.js'
 
@@ -56,13 +56,13 @@ async function profileContext(request: FastifyRequest<ProfileRequest>) {
   const id = request.params.id === 'me' ? viewer : request.params.id
   const blocked = await blockedUserIds(appId, viewer)
   const user = await prisma.user.findFirst({
-    where: { appId, id: { equals: id, notIn: blocked }, status: 'active', deletedAt: null },
+    where: { appId, AND: [profileFilter(appId, viewer, request.tenant.rules.places)], id: { equals: id, notIn: blocked }, status: 'active', deletedAt: null },
     select: fields,
   })
   if (!user) notFound('用户不存在')
   const own = user.id === viewer
   const relation = { appId, userId: user.id, isPublic: own ? undefined : true }
-  const content = { ...visibleNotes(appId), visibility: 'place', authorId: user.id }
+  const content = { ...visibleNotes(appId, blocked, viewer, request.tenant.rules.places), visibility: 'place', authorId: user.id }
   return { appId, viewer, user, own, blocked, relation, content }
 }
 
@@ -303,11 +303,11 @@ export default async function placeProfiles(app: FastifyInstance) {
       select: { id: true },
     })
     const ids = new Set(friends.map((row) => row.id))
-    const user: Prisma.UserWhereInput = { ...active }
+    const user: Prisma.UserWhereInput = { ...active, AND: [profileFilter(appId, viewer, request.tenant.rules.profile), profileFilter(appId, viewer, request.tenant.rules.places)] }
     if (scope === 'mine') user.id = viewer
     if (scope === 'friends') user.id = { in: [...ids] }
     const state = { appId, user, OR: [{ userId: viewer }, { isPublic: true }] }
-    const note = { appId, content: { ...visibleNotes(appId), visibility: 'place', authorIdRelation: user } }
+    const note = { appId, content: { ...visibleNotes(appId, blocked, viewer, request.tenant.rules.places), visibility: 'place', authorIdRelation: user } }
     const where = placeFilter(appId, query)
     if (query.tag?.trim()) where.attributes = { path: '$.tag', equals: query.tag.trim() }
     if (scope !== 'everyone')
@@ -352,6 +352,7 @@ export default async function placeProfiles(app: FastifyInstance) {
     const blocked = await blockedUserIds(appId, viewer)
     const where: Prisma.UserWhereInput = {
       ...directoryFilter(appId, request.query),
+      AND: [profileFilter(appId, viewer, request.tenant.rules.profile)],
       id: { notIn: [viewer, ...blocked] },
       NOT: mutual(appId, viewer),
       requestsSent: { none: { appId, recipientId: viewer, status: 'pending' } },
@@ -365,7 +366,7 @@ export default async function placeProfiles(app: FastifyInstance) {
       }),
       prisma.user.findMany({
         where,
-        select: directoryFields(appId),
+        select: directoryFields(appId, viewer, request.tenant.rules.places),
         skip,
         take: pageSize,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -397,15 +398,15 @@ function directoryFilter(appId: string, query: Query) {
   return where
 }
 
-function directoryFields(appId: string) {
+function directoryFields(appId: string, viewer: string, scope: string) {
   return {
     ...fields,
     placeRelations: {
-      where: { appId, isPublic: true, place: placeFilter(appId, {}) },
+      where: { appId, user: profileFilter(appId, viewer, scope), isPublic: true, place: placeFilter(appId, {}) },
       select: { placeId: true },
     },
     contentByAuthorId: {
-      where: { ...visibleNotes(appId), visibility: 'place' },
+      where: { ...visibleNotes(appId, [], viewer, scope), visibility: 'place' },
       select: { placeNote: { select: { placeId: true } } },
     },
   } satisfies Prisma.UserSelect

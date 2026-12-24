@@ -3,8 +3,14 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { blockedUserIds } from './user-blocks.js'
 
-export const channels = ['direct', 'groups', 'friends', 'places', 'notifications'] as const
+export const channels = ['direct', 'groups', 'friends', 'places', 'notifications', 'rooms'] as const
 export type Channel = (typeof channels)[number]
+export function channelFeature(channel: Channel) {
+  if (channel === 'friends') return 'social'
+  if (channel === 'notifications') return 'profile'
+  return channel
+}
+
 export type Change = {
   pushId?: string
   appId: string
@@ -56,7 +62,15 @@ export function flush(tx: Prisma.TransactionClient) {
 export async function audience(event: Change) {
   const { appId, actor, data } = event
   let users = event.users ?? []
-  if (event.channel === 'direct') {
+  if (event.channel === 'rooms') {
+    if (event.type !== 'room.ended') {
+      const rows = await prisma.roomMember.findMany({
+        where: { appId, roomId: String(data.roomId), leftAt: null },
+        select: { userId: true },
+      })
+      users = rows.map((row) => row.userId)
+    }
+  } else if (event.channel === 'direct') {
     const rows = await prisma.conversationMember.findMany({
       where: {
         appId,

@@ -264,6 +264,12 @@ model User {
   media                       Media[]               @relation("Owned")
   acceptances                 Acceptance[]
 
+  username     String? @db.VarChar(80)
+  recordings   VoiceRecording[]
+  voiceIntroId String? @db.Char(36)
+  voiceIntro   Media?  @relation("VoiceIntro", fields: [appId, voiceIntroId], references: [appId, id], onDelete: Restrict)
+
+  @@unique([appId, username])
   @@unique([appId, inviteCode])
   @@unique([appId, externalId])
   @@unique([appId, id])
@@ -271,6 +277,7 @@ model User {
 }
 
 model Identity {
+  recoveryHash String? @db.Char(64)
   appId        String  @db.Char(36)
   userId       String  @db.Char(36)
   provider     String  @db.VarChar(16)
@@ -320,6 +327,11 @@ model LoginLog {
 }
 
 model SignupConfig {
+  guestLogin        Boolean @default(false)
+  guestReadOnly     Boolean @default(true)
+  recoveryEnabled   Boolean @default(false)
+  enforceOnboarding Boolean @default(false)
+  minVoiceSeconds   Int     @default(0) @ignore // 旧版本字段，保留历史配置，不再读取
   appId        String  @id @db.Char(36)
   app          App     @relation(fields: [appId], references: [id])
   revision     Int
@@ -331,6 +343,7 @@ model SignupConfig {
 }
 
 model SignupProfile {
+  ageConfirmedAt DateTime?
   appId       String    @db.Char(36)
   userId      String    @db.Char(36)
   user        User      @relation(fields: [appId, userId], references: [appId, id], onDelete: Cascade)
@@ -384,7 +397,27 @@ model MediaBlob {
   @@id([appId, hash])
 }
 
+model VoiceRecording {
+  id        BigInt   @id @default(autoincrement())
+  appId     String   @db.Char(36)
+  userId    String   @db.Char(36)
+  mediaId   String   @db.Char(36)
+  selected  Boolean?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [appId, userId], references: [appId, id], onDelete: Cascade)
+  media     Media    @relation(fields: [appId, mediaId], references: [appId, id], onDelete: Restrict)
+
+  @@unique([appId, mediaId])
+  @@unique([appId, userId, selected])
+  @@index([appId, userId, id])
+}
+
 model Media {
+  recording VoiceRecording?
+  voiceRequestId String? @db.VarChar(96)
+
+  @@unique([appId, ownerId, voiceRequestId])
+  voiceIntros User[] @relation("VoiceIntro")
   groupAvatars            ChatGroup[]
   groupImages             ChatGroupMessage[]
   placeListCovers         PlaceList[]
@@ -862,6 +895,7 @@ model Expense {
 }
 
 model Room {
+  micLimit       Int?      @map("mic_limit")
   id             String    @id @default(uuid()) @db.Char(36)
   appId          String    @map("app_id") @db.Char(36)
   externalId     String?   @map("external_id") @db.VarChar(191)
@@ -908,6 +942,13 @@ model Room {
 }
 
 model RoomMember {
+  presenceUntil DateTime? @map("presence_until") @db.DateTime(3)
+  @@index([leftAt, presenceUntil], map: "room_members_presence_idx")
+
+  seatNumber          Int? @map("seat_number")
+  requestedSeatNumber Int? @map("requested_seat_number")
+
+  @@unique([roomId, seatNumber], map: "room_members_room_seat_key")
   id            String    @id @default(uuid()) @db.Char(36)
   appId         String    @map("app_id") @db.Char(36)
   roomId        String    @map("room_id") @db.Char(36)

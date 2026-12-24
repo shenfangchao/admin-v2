@@ -1,3 +1,4 @@
+import { presenceUntil } from './business/services/room-live.js'
 import { randomUUID } from 'node:crypto'
 import { digest } from './auth.js'
 import { type Tx, type Body, textField } from './accounts.js'
@@ -444,7 +445,7 @@ export async function addRelated(tx: Tx, appId: string, key: string, body: Body)
       })
       await tx.roomMember.updateMany({
         where: { appId, leftAt: null, OR: crossRoomMembershipFilters(parentId, userId, rooms) },
-        data: { leftAt: new Date(), activeUserKey: null, handRaisedAt: null },
+        data: { leftAt: new Date(), activeUserKey: null, seatNumber: null, requestedSeatNumber: null, handRaisedAt: null },
       })
       return tx.userBlock.create({ data: { appId, blockerId: parentId, blockedId: userId } })
     }
@@ -493,10 +494,10 @@ export async function addRelated(tx: Tx, appId: string, key: string, body: Body)
         where: { appId_roomId_userId: data },
         select: { id: true },
       })
-      if (!existing) return tx.roomMember.create({ data: { ...data, activeUserKey: userId } })
+      if (!existing) return tx.roomMember.create({ data: { ...data, activeUserKey: userId, presenceUntil: room.micLimit ? presenceUntil(false) : null } })
       const restored = await tx.roomMember.updateMany({
         where: { id: existing.id, ...data, leftAt: { not: null } },
-        data: { activeUserKey: userId, leftAt: null, joinedAt: new Date() },
+        data: { activeUserKey: userId, leftAt: null, presenceUntil: room.micLimit ? presenceUntil(false) : null, joinedAt: new Date(), role: 'listener', muted: !!room.micLimit, seatNumber: null, requestedSeatNumber: null, handRaisedAt: null },
       })
       if (!restored.count) throw new FormError(409, '该用户已在当前房间')
       return existing

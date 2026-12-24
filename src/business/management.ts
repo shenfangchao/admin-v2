@@ -1,3 +1,9 @@
+import { readOptions } from '../module-options.js'
+import { pushFormDefaults } from '../config.js'
+import { saveSettingFields } from '../settings-fields.js'
+import { framePricing } from './services/shop-terms.js'
+import { roomOptions } from './services/room-live.js'
+import { rtcCredentials } from './services/video-settings.js'
 import { attachments } from '../admin-media.js'
 import { Grid, contains, matchingKeys, statusNames, newest } from '../grid.js'
 import {
@@ -438,7 +444,7 @@ export async function businessData(db: Tx, appId: string, key: string, grid: Gri
       }
       const range = grid.range(await db.room.count({ where }))
       const rows = await db.room.findMany({ where, ...range, orderBy: newest })
-      return { ...extras, rows }
+      return { ...extras, rows, roomRuntime: await roomOptions(db, appId), rtcReady: rtcCredentials().ready }
     }
     case 'bottles': {
       const pickers = grid.q
@@ -520,6 +526,7 @@ export async function businessData(db: Tx, appId: string, key: string, grid: Gri
       return {
         ...extras,
         rows,
+        pushDefaults: pushFormDefaults(appId),
         mode: transport(),
         hasPushKey: Boolean(await db.pushConfig.count({ where: { appId, secret: { not: null } } })),
         canEncryptPush: Buffer.from(process.env.PUSH_ENCRYPTION_KEY ?? '', 'base64').length === 32,
@@ -559,12 +566,19 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
   const id = textField(body.id, 191, true)
   const name = textField(body.name, 100, true)
   const enabled = body.enabled === 'on'
-  const save = async (setting: string, value: Prisma.InputJsonValue) => {
-    await tx.appSetting.upsert({
-      where: { appId_key: { appId, key: setting } },
-      create: { appId, key: setting, value },
-      update: { value },
-    })
+  if (key === 'rooms' && action === 'roomRuntime') {
+    const practice = textField(body.practice, 12)
+    if (!['always', 'empty', 'off'].includes(practice)) throw new FormError(422, '练习房入口规则无效')
+    const rtcEnabled = body.rtcEnabled === 'on'
+    const old = await roomOptions(tx, appId)
+    if (body.runtimeVersion !== old.version) throw new FormError(409, '配置已修改，请刷新后重试')
+    if (rtcEnabled) {
+      if (!rtcCredentials().ready) throw new FormError(422, '请先配置服务端声网凭证')
+      if (!old.rtcEnabled && body.confirmCoHost !== 'on') throw new FormError(422, '请确认声网已开启联合主持人鉴权')
+      if (!(await readOptions(tx, appId)).limit) throw new FormError(422, '请先配置该应用的麦位上限')
+    }
+    await saveSettingFields(tx, appId, 'room_runtime', { practice, rtcEnabled })
+    return { action, practice, rtcEnabled }
   }
   if (action === 'tags' && Object.hasOwn(catalogs, key)) {
     const kind = catalogs[key as keyof typeof catalogs]
@@ -572,7 +586,7 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
     const topics = topicNames(catalog)
     const used = await usedTagsForKind(appId, kind)
     if (used.some((tag) => !topics.has(tag))) throw new FormError(409, '不能移除使用中的标签')
-    await save(tagCatalogSettingKeys[kind], catalog as unknown as Prisma.InputJsonValue)
+    await saveSettingFields(tx, appId, tagCatalogSettingKeys[kind], catalog as unknown as Prisma.InputJsonObject)
     return { action, id: key }
   }
   if (action === 'hideComment' && ['places', 'content', 'feeds', 'activities'].includes(key)) {
@@ -618,7 +632,7 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
       maxLength = amount(body.maxLength)
     if (throwLimit > 100000 || pickLimit > 100000 || maxLength > 5000)
       throw new FormError(422, '次数或字数超限')
-    await save('bottle_rules', { timezone, throwLimit, pickLimit, maxLength })
+    await saveSettingFields(tx, appId, 'bottle_rules', { timezone, throwLimit, pickLimit, maxLength })
     return { action, id }
   }
   if (key === 'wallet' && action === 'refund') {
@@ -683,12 +697,11 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
     const bundleId = textField(body.bundleId, 191, !enabled)
     if (enabled && !/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(bundleId))
       throw new FormError(422, 'Bundle ID 无效')
-    await save('apple_iap', { enabled, bundleId, allowSandbox: body.sandbox === 'on' })
+    await saveSettingFields(tx, appId, 'apple_iap', { enabled, bundleId, allowSandbox: body.sandbox === 'on' })
   } else if (key === 'wallet' && action === 'rewards') {
-    await save('wallet_rewards', {
+    await saveSettingFields(tx, appId, 'wallet_rewards', {
       dailyCheckInReward: amount(body.daily),
       referralReward: amount(body.referral),
-      currency: 'COIN',
     })
   } else if (key === 'fees' && action === 'fee') {
     const item = feeItems.find((row) => row.type === body.businessType)
@@ -716,11 +729,10 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
         appId,
         name: textField(name, 100),
         type,
-        price: amount(body.price),
+        ...(type === 'avatar_frame' ? framePricing(body, {}, null) : { price: amount(body.price), attributes: {} }),
         imageUrl:
           (await attachments(tx, appId, body, null, 'image'))[0]?.publicUrl || textField(body.imageUrl, 1000),
         code: textField(body.code, 100),
-        attributes: {},
       },
     })
   } else if (key === 'games' && action === 'board') {
@@ -765,7 +777,7 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
   } else if (key === 'places' && action === 'resetRule') {
     const rule = parseRule(parse(body.rule))
     await checkPlaces(tx, appId, rule)
-    await save('place_reset', rule)
+    await saveSettingFields(tx, appId, 'place_reset', rule)
   } else if (key === 'records' && action === 'schema') {
     const schema = parse(body.schema)
     if (

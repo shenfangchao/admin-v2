@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Prisma, PushConfig, PushDevice, PushJob } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { sha256 } from '../lib/crypto.js'
-import { audience, type Change } from './realtime-events.js'
+import { audience, channelFeature, type Change } from './realtime-events.js'
 import { alreadySeen, preferences, eventSettings } from './push-events.js'
 import { unreadCounts } from './realtime-unread.js'
 import { transport, unseal, type Receipt, type Sender } from './apns.js'
@@ -140,13 +140,21 @@ async function processJob(job: PushJob, send: Sender) {
   const { appId, userId, deviceId, eventType } = job
   const skip = (reason: string) => finish(job, 'skipped', reason)
   const rule = await prisma.pushConfig.findUnique({ where: { appId } })
-  const feature = await prisma.appFeature.findFirst({ where: { appId, key: 'push', enabled: true } })
-  if (!feature) return skip('ConfigChanged')
+  // 排队期间应用或来源模块可能已关闭，展开和实际投递都要复查。
+  const active = await prisma.appFeature.findMany({
+    where: { appId, enabled: true, app: { active: true } },
+    select: { key: true, config: true },
+  })
+  const features = active.map((row) => row.key)
+  const feature = active.find((row) => row.key === 'push')
+  if (!feature || !features.includes('profile')) return skip('ConfigChanged')
   if (!rule?.enabled || rule.revision !== job.revision || rule.transport !== transport())
     return skip('ConfigChanged')
   if (Date.now() - job.createdAt.getTime() > 3600000) return skip('Expired')
   const event = job.event as unknown as Change
   const test = eventType === 'test'
+  if (!test && (event.appId !== appId || !features.includes(channelFeature(event.channel))))
+    return skip('ConfigChanged')
   const { events, messages } = eventSettings(rule.events)
   if (!test && !events.includes(eventType)) return skip('Disabled')
   if (!deviceId) {
@@ -177,7 +185,7 @@ async function processJob(job: PushJob, send: Sender) {
     if (preference.muted.includes(current.targetId)) return skip('Muted')
     item = current
   }
-  const badge = (await unreadCounts(appId, userId)).total
+  const badge = (await unreadCounts(appId, userId, features)).total
   const session = await prisma.userSession.findFirst({
     where: {
       appId,

@@ -134,7 +134,7 @@ async function membership(tx: Tx, appId: string, id: string, userId: string, wri
   return { group, member }
 }
 
-async function presentMessages(tx: Tx, appId: string, viewer: string, blocked: string[], rows: Message[]) {
+async function presentMessages(tx: Tx, appId: string, viewer: string, scope: string, blocked: string[], rows: Message[]) {
   // 卡片仅保存引用，读取时重新检查地点和清单当前的可见范围。
   const targets = (kind: string) =>
     rows.flatMap((row) => (row.kind === kind && row.targetId ? [row.targetId] : []))
@@ -148,7 +148,7 @@ async function presentMessages(tx: Tx, appId: string, viewer: string, blocked: s
     : []
   const lists = listIds.length
     ? await tx.placeList.findMany({
-        where: { ...readableLists(appId, viewer, blocked), visibility: 'public', id: { in: listIds } },
+        where: { ...readableLists(appId, viewer, blocked, scope), visibility: 'public', id: { in: listIds } },
         select: { id: true, title: true },
       })
     : []
@@ -358,7 +358,7 @@ export default async function groups(app: FastifyInstance) {
             include: messageInfo,
           })
         : []
-      const previews = await presentMessages(tx, appId, userId, blocked, messages)
+      const previews = await presentMessages(tx, appId, userId, request.tenant.rules.places, blocked, messages)
       return pageResult(
         rows.map((row) => ({
           ...summary(row, blocked),
@@ -409,7 +409,7 @@ export default async function groups(app: FastifyInstance) {
         include: messageInfo,
       })
       if (after === undefined) rows.reverse()
-      return pageResult(await presentMessages(tx, appId, userId, blocked, rows), page, pageSize, total)
+      return pageResult(await presentMessages(tx, appId, userId, request.tenant.rules.places, blocked, rows), page, pageSize, total)
     })
   })
 
@@ -477,7 +477,7 @@ export default async function groups(app: FastifyInstance) {
       }
       if (kind === 'list') {
         const list = await tx.placeList.findFirst({
-          where: { ...readableLists(appId, userId, blocked), visibility: 'public', id: content },
+          where: { ...readableLists(appId, userId, blocked, request.tenant.rules.places), visibility: 'public', id: content },
         })
         if (!list) notFound('仅可分享公开清单')
         targetId = list.id
@@ -497,7 +497,7 @@ export default async function groups(app: FastifyInstance) {
       })
       return { row, created: true }
     })
-    const [message] = await presentMessages(prisma, appId, userId, blocked, [result.row])
+    const [message] = await presentMessages(prisma, appId, userId, request.tenant.rules.places, blocked, [result.row])
     return reply.code(result.created ? 201 : 200).send(ok(message))
   })
 }

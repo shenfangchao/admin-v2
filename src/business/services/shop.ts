@@ -1,3 +1,4 @@
+import { shopTerms } from './shop-terms.js'
 import { Prisma, type InventoryItem } from '@prisma/client'
 import { virtualGoodPolicy } from './virtual-goods.js'
 import { jsonObject } from '../lib/http.js'
@@ -24,6 +25,9 @@ export async function purchaseProduct(
   productId: string,
   requestId: string,
   expectedPrice?: string,
+  selectedDuration?: number,
+  renew = false,
+  termId?: string,
 ) {
   return prisma.$transaction(async (tx) => {
     await lockShopUser(tx, appId, userId)
@@ -31,8 +35,19 @@ export async function purchaseProduct(
       where: { appId_userId_requestId: { appId, userId, requestId } },
     })
     if (existing) {
-      if (existing.productId !== productId)
-        throw new AppError(409, 'REQUEST_REUSED', '购买请求标识已用于其他商品')
+      if (termId !== undefined) {
+        const ledger = await tx.walletTransaction.findFirst({
+          where: { appId, userId, type: 'shop_purchase', referenceId: existing.id },
+          select: { metadata: true },
+        })
+        const snapshot = ledger?.metadata as { termId?: string } | null
+        if (termId !== (snapshot?.termId ?? 'legacy-' + existing.durationSeconds))
+          throw new AppError(409, 'REQUEST_REUSED', '购买请求标识已用于其他规格')
+      }
+      if (existing.productId !== productId ||
+          (selectedDuration !== undefined && selectedDuration !== existing.durationSeconds) ||
+          (expectedPrice !== undefined && !existing.amount.equals(expectedPrice)))
+        throw new AppError(409, 'REQUEST_REUSED', '购买请求标识已用于其他商品或规格')
       const item = await tx.inventoryItem.findUnique({
         where: { appId_userId_productId: { appId, userId, productId } },
       })
@@ -53,27 +68,48 @@ export async function purchaseProduct(
       where: { id: productId, appId, active: true, deletedAt: null },
     })
     if (!product) notFound('商品不存在或已下架')
-    if (expectedPrice !== undefined && !product.price.equals(expectedPrice))
+    const policy = virtualGoodPolicy(product.type, product.attributes)
+    if (!policy.enabled) badRequest('此商品未启用背包购买，请使用对应业务入口')
+    const { terms, renewable, autoEquip } = shopTerms(product.attributes)
+    const matches = terms.filter(option => termId !== undefined
+      ? option.termId === termId : option.durationSeconds === selectedDuration)
+    const term = matches[0]
+    if (matches.length > 1 || (termId !== undefined && !term) ||
+        (term && selectedDuration !== undefined && term.durationSeconds !== selectedDuration))
+      badRequest('请确认商品规格编号和时长')
+    if (terms.length && (!term || expectedPrice === undefined)) badRequest('请选择有效规格并确认价格')
+    if (!terms.length && selectedDuration !== undefined && selectedDuration !== product.durationSeconds)
+      badRequest('商品规格无效')
+    const price = term ? new Prisma.Decimal(term.price) : product.price
+    const durationSeconds = term?.durationSeconds ?? product.durationSeconds
+    if (expectedPrice !== undefined && !price.equals(expectedPrice))
       throw new AppError(409, 'PRICE_CHANGED', '商品价格已变化，请刷新后重试')
-    if (!virtualGoodPolicy(product.type, product.attributes).enabled)
-      badRequest('此商品未启用背包购买，请使用对应业务入口')
-    if (product.price.isNegative() || (product.durationSeconds !== null && product.durationSeconds <= 0))
+    if (price.isNegative() || (durationSeconds !== null && durationSeconds <= 0))
       badRequest('商品配置不正确')
     const owned = await tx.inventoryItem.findUnique({
       where: { appId_userId_productId: { appId, userId, productId } },
     })
-    if (owned && (product.type === avatarFrameType || inventoryIsValid(owned, new Date())))
-      throw new AppError(409, 'ALREADY_OWNED', '该商品已购买，暂不支持重复购买')
-    // 条件扣减避免与其他消费接口并发时透支。
-    const changed = await tx.wallet.updateMany({
-      where: { appId, userId, currency: product.currency, balance: { gte: product.price } },
-      data: { balance: { decrement: product.price } },
-    })
-    if (!changed.count) insufficientBalance()
-    const wallet = await tx.wallet.findUniqueOrThrow({
-      where: { appId_userId_currency: { appId, userId, currency: product.currency } },
-    })
     const now = new Date()
+    const valid = owned && inventoryIsValid(owned, now)
+    const canRenew = renewable && durationSeconds !== null && price.gt(0)
+    if (renew && !canRenew) badRequest('该商品不支持续费')
+    if (valid && (!renew || !owned.expiresAt))
+      throw new AppError(409, 'ALREADY_OWNED', '该商品已拥有，请刷新背包')
+    if (owned && !valid && product.type === avatarFrameType && !canRenew)
+      throw new AppError(409, 'ALREADY_OWNED', '该商品暂不支持重复购买')
+    if (renew && !owned) throw new AppError(409, 'NOT_OWNED', '尚未拥有该商品')
+    const walletKey = { appId, userId, currency: product.currency }
+    if (price.isZero()) {
+      await tx.wallet.upsert({ where: { appId_userId_currency: walletKey }, create: walletKey, update: {} })
+    } else {
+      const changed = await tx.wallet.updateMany({
+        where: { ...walletKey, balance: { gte: price } },
+        data: { balance: { decrement: price } },
+      })
+      if (!changed.count) insufficientBalance()
+    }
+    const wallet = await tx.wallet.findUniqueOrThrow({ where: { appId_userId_currency: walletKey } })
+    const start = valid && owned.expiresAt ? owned.expiresAt : now
     const order = await tx.shopOrder.create({
       data: {
         appId,
@@ -83,9 +119,9 @@ export async function purchaseProduct(
         productName: product.name,
         productType: product.type,
         imageUrl: product.imageUrl,
-        amount: product.price,
+        amount: price,
         currency: product.currency,
-        durationSeconds: product.durationSeconds,
+        durationSeconds,
         createdAt: now,
       },
     })
@@ -100,26 +136,35 @@ export async function purchaseProduct(
       imageUrl: product.imageUrl,
       acquiredAt: now,
       expiresAt:
-        product.durationSeconds === null ? null : new Date(now.getTime() + product.durationSeconds * 1000),
+        durationSeconds === null ? null : new Date(start.getTime() + durationSeconds * 1000),
     }
-    if (owned) await tx.userEquipment.deleteMany({ where: { appId, userId, inventoryItemId: owned.id } })
+    if (owned && !valid)
+      await tx.userEquipment.deleteMany({ where: { appId, userId, inventoryItemId: owned.id } })
     const item = await tx.inventoryItem.upsert({
       where: { appId_userId_productId: { appId, userId, productId } },
       create: itemData,
       update: itemData,
     })
+    if (autoEquip && policy.slot) {
+      const key = { appId, userId, slot: policy.slot }
+      await tx.userEquipment.upsert({
+        where: { appId_userId_slot: key },
+        create: { ...key, inventoryItemId: item.id },
+        update: { inventoryItemId: item.id },
+      })
+    }
     await tx.walletTransaction.create({
       data: {
         appId,
         userId,
         type: 'shop_purchase',
-        amount: product.price.negated(),
+        amount: price.negated(),
         balanceAfter: wallet.balance,
         currency: product.currency,
         referenceType: 'shop_order',
         referenceId: order.id,
         note: product.name,
-        metadata: { productId, inventoryItemId: item.id, requestId },
+        metadata: { productId, inventoryItemId: item.id, requestId, renew, durationSeconds, termId: term?.termId ?? null },
       },
     })
     return { order, item, balance: wallet.balance, currency: wallet.currency, idempotent: false }
@@ -149,20 +194,43 @@ export async function equipItem(appId: string, userId: string, slot: string, ite
   })
 }
 
-export async function equippedAvatarFrame(appId: string, userId: string) {
-  const equipment = await prisma.userEquipment.findUnique({
-    where: { appId_userId_slot: { appId, userId, slot: avatarFrameType } },
+type AvatarFrame = Pick<InventoryItem, 'productId' | 'imageUrl' | 'expiresAt'> & {
+  inventoryItemId: string
+  serverTime: Date
+}
+
+export async function equippedAvatarFrames(appId: string, userIds: string[]) {
+  const frames = new Map<string, AvatarFrame>()
+  if (!userIds.length) return frames
+  const rows = await prisma.userEquipment.findMany({
+    where: {
+      appId,
+      userId: { in: userIds },
+      slot: avatarFrameType,
+      inventoryItemIdRelation: { appId, type: avatarFrameType },
+    },
+    select: {
+      userId: true,
+      inventoryItemIdRelation: {
+        select: { id: true, userId: true, productId: true, imageUrl: true, expiresAt: true },
+      },
+    },
   })
-  if (!equipment) return null
-  const item = await prisma.inventoryItem.findFirst({
-    where: { id: equipment.inventoryItemId, appId, userId, type: avatarFrameType },
-  })
-  if (!item || !inventoryIsValid(item, new Date())) return null
-  return {
-    inventoryItemId: item.id,
-    productId: item.productId,
-    imageUrl: item.imageUrl,
-    expiresAt: item.expiresAt,
-    serverTime: new Date(),
+  const serverTime = new Date()
+  for (const { userId, inventoryItemIdRelation: item } of rows) {
+    if (item.userId !== userId || !inventoryIsValid(item, serverTime)) continue
+    frames.set(userId, {
+      inventoryItemId: item.id,
+      productId: item.productId,
+      imageUrl: item.imageUrl,
+      expiresAt: item.expiresAt,
+      serverTime,
+    })
   }
+  return frames
+}
+
+export async function equippedAvatarFrame(appId: string, userId: string) {
+  const frames = await equippedAvatarFrames(appId, [userId])
+  return frames.get(userId) ?? null
 }

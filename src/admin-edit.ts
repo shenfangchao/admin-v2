@@ -1,3 +1,6 @@
+import { roomKind, roomSettings } from './business/services/mine-party.js'
+import { readOptions } from './module-options.js'
+import { framePricing } from './business/services/shop-terms.js'
 import { Prisma } from '@prisma/client'
 import { textField, type Body, type Tx } from './accounts.js'
 import { attachments } from './admin-media.js'
@@ -180,7 +183,7 @@ export async function editRecord(tx: Tx, appId: string, key: string, body: Body,
       const rating = textField(body.rating, 16, true) || null
       if (
         !['Visited', 'Want to try'].includes(visitStatus) ||
-        (rating && (visitStatus !== 'Visited' || !['Favorite', 'Liked', 'Okay', 'Disliked'].includes(rating)))
+        (rating && (visitStatus !== 'Visited' || (rating !== link.rating && !(await readOptions(tx, appId)).ratings.includes(rating))))
       )
         throw new FormError(422, '仅已到访笔记可以设置评价')
       updated(
@@ -272,6 +275,8 @@ export async function editRecord(tx: Tx, appId: string, key: string, body: Body,
       }),
     )
   } else if (key === 'rooms') {
+    const room = await tx.room.findFirst({ where: active })
+    if (!room) stale()
     const [cover] = await attachments(tx, appId, body, null, rule)
     updated(
       await tx.room.updateMany({
@@ -279,6 +284,7 @@ export async function editRecord(tx: Tx, appId: string, key: string, body: Body,
         data: {
           name: name(),
           topic: textField(body.topic, 100, true),
+          settings: { ...roomSettings(room.settings), _roomKind: roomKind(room) } as Prisma.InputJsonValue,
           description: textField(body.description, 5000, true),
           coverUrl: cover?.publicUrl,
           updatedAt: now,
@@ -286,13 +292,18 @@ export async function editRecord(tx: Tx, appId: string, key: string, body: Body,
       }),
     )
   } else if (key === 'shop') {
+    const product = await tx.catalogProduct.findFirst({ where: active })
+    if (!product) stale()
+    const pricing = product.type === 'avatar_frame'
+      ? framePricing(body, product.attributes, product.durationSeconds)
+      : { price: integer(body.price, 1, 100000000) }
     const [image] = await attachments(tx, appId, body, null, rule)
     updated(
       await tx.catalogProduct.updateMany({
         where: active,
         data: {
           name: name(),
-          price: integer(body.price, 1, 100000000),
+          ...pricing,
           sortOrder: sortOrder(),
           imageUrl: image?.publicUrl,
           updatedAt: now,

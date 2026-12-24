@@ -1,0 +1,21 @@
+<% const pricing = product?.attributes?.shopPricing || {} %>
+<label>单价（免费永久头像框填 0，多规格按下方价格）<input type="number" name="price" min="0" value="<%= product?.price ?? '' %>"></label>
+<input type="hidden" name="termRows" value="1">
+<details open><summary>头像框规格（留空按单价，清空整行删除）</summary>
+<p>编号留空时按时长生成。相同天数须指定不同编号，旧客户端无法区分同天数规格。</p>
+<% const shown=Math.min(20,Math.max(3,(pricing.terms?.length||0)+1))
+for(const [start,end] of [[0,shown],[shown,20]]){if(start===end)continue %>
+<% if(start){ %><details><summary>添加更多规格（最多 20 项）</summary><% } %>
+<table><thead><tr><th>规格编号</th><th>天数</th><th>价格</th></tr></thead><tbody>
+<% for(let i=start;i<end;i++){const t=pricing.terms?.[i] %>
+<tr>
+<td><input name="termId<%= i %>" maxlength="48" value="<%= t?.termId??(t?'legacy-'+t.durationSeconds:'') %>"></td>
+<td><input type="number" min="1" max="24855" name="days<%= i %>" value="<%= t?t.durationSeconds/86400:'' %>"></td>
+<td><input type="number" min="1" max="100000000" name="termPrice<%= i %>" value="<%= t?.price??'' %>"></td>
+</tr>
+<% } %>
+</tbody></table>
+<% if(start){ %></details><% } %>
+<% } %></details>
+<label><input type="checkbox" name="renewable" <%= pricing.renewable ? 'checked' : '' %>>允许续费及到期重购</label>
+<label><input type="checkbox" name="autoEquip" <%= pricing.autoEquip ? 'checked' : '' %>>领取、购买或续费后自动佩戴</label>

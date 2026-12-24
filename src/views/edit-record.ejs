@@ -58,7 +58,7 @@ const localTime=t=>t?new Date(t.getTime()+28800000).toISOString().slice(0,16):''
         <div class="pair">
           <label>到访状态<select name="visitStatus"><option value="Visited">已到访</option><option value="Want to try" <%= row.placeNote.visitStatus==='Want to try'?'selected':'' %>>想去</option></select></label>
           <label>笔记评价<select name="rating"><option value="">未评价</option>
-            <% for(const [k,label] of Object.entries(ratings)){ %><option value="<%= k %>" <%= row.placeNote.rating===k?'selected':'' %>><%= label %></option><% } %>
+            <% for(const [k,label] of Object.entries(ratings)){ if(!allowedRatings.includes(k)&&row.placeNote.rating!==k) continue; %><option value="<%= k %>" <%= row.placeNote.rating===k?'selected':'' %>><%= label %></option><% } %>
           </select></label>
         </div>
       <% } %>
@@ -81,6 +81,7 @@ const localTime=t=>t?new Date(t.getTime()+28800000).toISOString().slice(0,16):''
       <% }else if(editType==='rooms'){ %>
         <label>话题<input name="topic" maxlength="100" value="<%= row.topic %>"></label>
         <label>介绍<textarea name="description" rows="4"><%= row.description %></textarea></label>
+      <% }else if(editType==='shop' && row.type==='avatar_frame'){ %><%- include('frame-pricing', { product: row }) %>
       <% }else if(editType==='shop'){ %><label>金币价格<input name="price" type="number" min="1" value="<%= row.price %>" required></label>
       <% }else if(editType==='products'){ %>
         <p><%= row.productId %> · 发放 <%= row.grantAmount %> 金币（固定）</p>

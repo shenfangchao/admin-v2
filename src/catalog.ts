@@ -40,11 +40,11 @@ define('social', '用户关系', '社交', '关系模式', {
   request: '好友验证模式',
   follow: '关注模式',
   hybrid: '混合模式',
-})
-define('direct', '私信', '社交', '消息接收范围', { friends: '仅互关好友' })
-define('groups', '普通群聊', '社交', '入群方式', { invite: '仅邀请', open: '开放加入' })
-define('rooms', '语聊房', '社交', '房间创建权限', { admin: '仅后台', user: '允许用户创建' })
-define('calls', '视频通话', '社交', '呼叫范围', { friends: '仅互关好友' })
+}, ['profile'])
+define('direct', '私信', '社交', '消息接收范围', { friends: '仅互关好友' }, ['profile'])
+define('groups', '普通群聊', '社交', '入群方式', { invite: '仅邀请', open: '开放加入' }, ['profile'])
+define('rooms', '语聊房', '社交', '房间创建权限', { admin: '仅后台', user: '允许用户创建' }, ['profile'])
+define('calls', '视频通话', '社交', '呼叫范围', { friends: '仅互关好友' }, ['profile', 'social'])
 define('bottles', '漂流瓶', '社交', '限制首轮回复', toggle, ['direct'])
 define('feeds', '动态', '内容', '用户发布', toggle)
 define('activities', '活动', '内容', '用户创建', toggle)
@@ -62,8 +62,8 @@ define('listFee', '清单收费', '商业', '收费方式', { once: '每次收�
   'places',
   'wallet',
 ])
-define('realtime', '实时消息', '消息', '未读同步', toggle)
-define('push', '推送通知', '消息', '消息预览', toggle)
+define('realtime', '实时消息', '消息', '未读同步', toggle, ['profile'])
+define('push', '推送通知', '消息', '消息预览', toggle, ['profile'])
 define('moderation', '举报与反馈', '安全', '匿名反馈', toggle)
 define('policy', '协议管理', '安全', '更新后重新确认', toggle)
 
@@ -82,9 +82,12 @@ export function selected(value: unknown) {
   return list as string[]
 }
 
-export function checkDependencies(enabled: string[]) {
+export function checkDependencies(enabled: string[], previous: string[] = []) {
   for (const key of enabled) {
-    const missing = catalog[key].requires.filter((dep) => !enabled.includes(dep))
+    // 允许存量应用保留旧组合，禁止新增缺失依赖或移除正在使用的依赖。
+    const missing = catalog[key].requires.filter((dep) =>
+      !enabled.includes(dep) && (!previous.includes(key) || previous.includes(dep)),
+    )
     if (missing.length)
       throw new FormError(
         422,

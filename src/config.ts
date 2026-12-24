@@ -1,10 +1,25 @@
 import { config } from "dotenv";
 import { fileURLToPath } from "node:url";
-import { accessSync } from "node:fs";
+import { accessSync, existsSync, readFileSync } from "node:fs";
 
 export const views = fileURLToPath(new URL("./views/", import.meta.url));
 export const assets = fileURLToPath(new URL("./public/", import.meta.url));
-export const migration = "202612180001_notification_dismissal";
+export const migration = "202612240001_room_presence";
+
+// 仅为本机尚未保存的表单提供提示，不参与推送授权和投递。
+export function pushFormDefaults(appId: string): { bundleId?: string; teamId?: string } {
+  const path = new URL("../.local/push-defaults.json", import.meta.url)
+  if (process.env.NODE_ENV !== "development" || !existsSync(path)) return {}
+  try {
+    const value = JSON.parse(readFileSync(path, "utf8"))?.[appId]
+    return {
+      bundleId: typeof value?.bundleId === "string" ? value.bundleId : undefined,
+      teamId: typeof value?.teamId === "string" ? value.teamId : undefined,
+    }
+  } catch {
+    return {}
+  }
+}
 
 export function checkAssets() {
   for (const page of [

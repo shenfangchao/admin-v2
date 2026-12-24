@@ -7,13 +7,12 @@ import { prisma } from '../lib/prisma.js'
 import { badRequest, forbidden, notFound } from '../lib/errors.js'
 import { jsonObject, pageMeta, stringArray } from '../lib/http.js'
 import { blockedUserIds } from '../services/user-blocks.js'
-import { lockActiveUsers, socialPagination, socialTransaction } from '../services/social-common.js'
+import { profileFilter, lockActiveUsers, socialPagination, socialTransaction } from '../services/social-common.js'
 import { placeFilter } from './places.js'
 
 type Query = Record<string, string | undefined>
 const author = { id: true, displayName: true, avatarUrl: true }
 const kind = 'geo_note'
-const ratings = ['Disliked', 'Okay', 'Liked', 'Favorite']
 const noteInclude = {
   authorIdRelation: { select: author },
   placeNote: { include: { place: { select: { title: true, status: true } } } },
@@ -50,10 +49,11 @@ function noteData(row: Prisma.ContentGetPayload<{ include: typeof noteInclude }>
   }
 }
 
-export function visibleNotes(appId: string, blocked: string[] = []): Prisma.ContentWhereInput {
+export function visibleNotes(appId: string, blocked: string[], viewer: string, scope: string): Prisma.ContentWhereInput {
   return {
     appId,
     kind,
+    AND: [{ authorIdRelation: profileFilter(appId, viewer, scope) }],
     status: 'published',
     deletedAt: null,
     authorIdRelation: { appId, status: 'active', deletedAt: null, id: { notIn: blocked } },
@@ -61,7 +61,7 @@ export function visibleNotes(appId: string, blocked: string[] = []): Prisma.Cont
   }
 }
 
-function ratingValue(value: unknown) {
+function ratingValue(value: unknown, ratings: string[]) {
   if (value === null) return null
   if (typeof value !== 'string' || !ratings.includes(value)) badRequest('无效的笔记评价')
   return value
@@ -71,7 +71,7 @@ async function notesPage(request: FastifyRequest, query: Query, id?: string) {
   const appId = request.appContext.id
   const viewer = request.currentUser!.id
   const blocked = await blockedUserIds(appId, viewer)
-  const where = visibleNotes(appId, blocked)
+  const where = visibleNotes(appId, blocked, viewer, request.tenant.rules.places)
   const feed = query.feed || 'all'
   if (!['all', 'friends', 'place'].includes(feed)) badRequest('笔记分类无效')
   if (id) where.id = id
@@ -119,7 +119,7 @@ async function notesPage(request: FastifyRequest, query: Query, id?: string) {
   const ids = rows.flatMap((row) => (row.placeNote?.listId ? [row.placeNote.listId] : []))
   const links = ids.length
     ? await prisma.placeList.findMany({
-        where: { ...readableLists(appId, viewer, blocked), id: { in: ids } },
+        where: { ...readableLists(appId, viewer, blocked, request.tenant.rules.places), id: { in: ids } },
         select: { id: true },
       })
     : []
@@ -152,7 +152,7 @@ export default async function placeNotes(app: FastifyInstance) {
     const { placeId, status } = body
     if (typeof placeId !== 'string' || !placeId.trim()) badRequest('缺少地点')
     if (status !== 'Visited' && status !== 'Want to try') badRequest('请选择到访状态')
-    const rating = ratingValue(body.rating ?? null)
+    const rating = ratingValue(body.rating ?? null, request.tenant.options.ratings)
     if (rating && status !== 'Visited') badRequest('仅到访后可评价')
     const text = typeof body.text === 'string' ? body.text.trim() : ''
     const ids = stringArray(body.mediaIds)
@@ -226,7 +226,7 @@ export default async function placeNotes(app: FastifyInstance) {
       const data = await socialTransaction(async (tx) => {
         await lockActiveUsers(tx, appId, [userId])
         const note = await tx.content.findFirst({
-          where: { ...visibleNotes(appId, blocked), id: request.params.id },
+          where: { ...visibleNotes(appId, blocked, userId, request.tenant.rules.places), id: request.params.id },
           include: { placeNote: true },
         })
         if (!note) notFound('笔记不可用')
@@ -256,7 +256,7 @@ export default async function placeNotes(app: FastifyInstance) {
         if (note.authorId !== userId) forbidden('只能操作自己的笔记')
         if (action === 'rating') {
           if (note.placeNote?.visitStatus !== 'Visited') badRequest('仅到访笔记可评价')
-          const rating = ratingValue(body.rating)
+          const rating = ratingValue(body.rating, request.tenant.options.ratings)
           await tx.placeNote.update({ where: { contentId: note.id }, data: { rating } })
           return { rating }
         }

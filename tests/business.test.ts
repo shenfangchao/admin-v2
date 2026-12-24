@@ -1,3 +1,5 @@
+import { grantDetectiveReward } from '../src/business/services/detective-rewards.js'
+import { oceanReward } from '../src/business/services/ocean-rewards.js'
 import { generateKeyPairSync } from 'node:crypto'
 import { SignedDataVerifier, Type } from '@apple/app-store-server-library'
 import { subscribe, type Change } from '../src/business/services/realtime-events.js'
@@ -179,6 +181,19 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
   const text = { text: '周日见', externalId: token() }
   await send(chat, text)
   await send(chat, text)
+  await t.test('停用群聊时角标排除该模块，恢复后保留旧消息', async () => {
+    const where = { appId_key: { appId, key: 'groups' } }
+    const before = (await api(b.access, 'realtime/unread')).groups
+    assert.ok(before > 0)
+    await db.appFeature.update({ where, data: { enabled: false } })
+    try {
+      assert.equal((await api(b.access, 'push/unread-count')).groups, 0)
+      await api(b.access, chat, undefined, 403)
+    } finally {
+      await db.appFeature.update({ where, data: { enabled: true } })
+    }
+    assert.equal((await api(b.access, 'push/unread-count')).groups, before)
+  })
   assert.equal((await api(b.access, chat)).list.length, 1)
   assert.ok((await api(b.access, 'notifications')).length)
   await db.appSetting.create({
@@ -274,7 +289,7 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
   async function post(module: string, body: Record<string, string>, expected = 303) {
     const res = await app.inject({
       method: 'POST',
-      url: '/admin/manage/' + module,
+      url: (body.action === 'options' ? '/admin/modules/' : '/admin/manage/') + module,
       headers: { ...adminHeaders, 'content-type': 'application/x-www-form-urlencoded' },
       payload: new URLSearchParams({
         csrf: digest('csrf:' + sid),
@@ -286,6 +301,26 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     })
     assert.equal(res.statusCode, expected, module + ' ' + body.action + ' ' + res.body.slice(-260))
   }
+  for (const module of ['games', 'profile', 'rooms', 'places']) {
+    const html = await app.inject({ url: '/admin/modules/' + module, headers: adminHeaders })
+    assert.equal(html.statusCode, 200)
+    assert.match(html.body, /保存扩展规则/)
+  }
+  const ratings = { action: 'options', optionVersion: 'new', Liked: 'on' }
+  await post('places', ratings)
+  await post('places', ratings, 409)
+  await send('notes/' + note.noteId + '/rating', { rating: 'Favorite' }, 400)
+  await send('notes/' + note.noteId + '/rating', { rating: 'Liked' })
+  await db.appSetting.delete({ where: { appId_key: { appId, key: 'place_options' } } })
+  const roomForm = { action: 'roomRuntime', runtimeVersion: 'new', practice: 'empty' }
+  await post('rooms', roomForm)
+  await post('rooms', roomForm, 409)
+  const settingsPage = await app.inject({ url: '/admin/manage/rooms', headers: adminHeaders })
+  assert.match(settingsPage.body, /value="empty" selected/)
+  const runtimeVersion = settingsPage.body.match(/name="runtimeVersion" value="([^"]+)"/)?.[1]
+  assert.ok(runtimeVersion)
+  await post('rooms', { ...roomForm, runtimeVersion, practice: 'off' })
+  assert.match((await app.inject({ url: '/admin/manage/rooms', headers: adminHeaders })).body, /value="off" selected/)
   const changes: Change[] = []
   const unsubscribe = subscribe(event => {
     if (event.appId === appId && event.type === 'notification.created') changes.push(event)
@@ -429,6 +464,26 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     await db.pushJob.count({ where: { appId, status: 'simulated' } }),
     JSON.stringify(await db.pushJob.findMany({ where: { appId }, select: { status: true, reason: true } })),
   )
+  await t.test('停用私信后保留历史，排队推送、频道和角标遵循当前应用开关', async () => {
+    await send(path, { body: '停用前入队', externalId: token() })
+    const pending = await db.pushJob.findFirstOrThrow({ where: { appId, status: 'pending', eventType: 'message.created' } })
+    const before = (await api(b.access, 'realtime/unread')).direct
+    assert.ok(before > 0)
+    const where = { appId_key: { appId, key: 'direct' } }
+    await db.appFeature.update({ where, data: { enabled: false } })
+    try {
+      await db.pushJob.update({ where: { id: pending.id }, data: { dueAt: new Date(0) } })
+      await drainPush(async () => { throw Error('关闭后不应投递') }, appId)
+      assert.equal((await db.pushJob.findUniqueOrThrow({ where: { id: pending.id } })).reason, 'ConfigChanged')
+      assert.equal((await api(b.access, 'push/unread-count')).direct, 0)
+      assert.equal((await api(b.access, 'realtime/unread')).direct, 0)
+      assert.ok(!(await api(b.access, 'realtime/ticket', { deviceId: 'off' })).channels.includes('direct'))
+      await api(b.access, path, undefined, 403)
+    } finally {
+      await db.appFeature.update({ where, data: { enabled: true } })
+    }
+    assert.equal((await api(b.access, 'realtime/unread')).direct, before)
+  })
   const preference = { enabled: true, preview: false, events: ['message.created'], muted: [conversation.id] }
   await api(b.access, 'push/preferences', preference, undefined, 'PUT')
   await send(path, { body: '静音消息', externalId: token() })
@@ -624,6 +679,21 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     requestId: crypto.randomUUID(),
     expectedPrice: '1',
   }
+  await t.test('商城停用和禁止购买均阻止赠礼，恢复后原商品可用', async () => {
+    const where = { appId_key: { appId, key: 'shop' } }
+    await db.appFeature.update({ where, data: { enabled: false } })
+    try {
+      await send('room-gifts', undefined, 403)
+      await send('direct-gifts', undefined, 403)
+      await send('rooms/' + room.id + '/gifts', gift, 403)
+      await db.appFeature.update({ where, data: { enabled: true, config: { value: 'off' } } })
+      await send('rooms/' + room.id + '/gifts', gift, 403)
+      await send('conversations/' + conversation.id + '/gifts', gift, 403)
+      assert.equal(await db.shopOrder.count({ where: { appId, requestId: gift.requestId } }), 0)
+    } finally {
+      await db.appFeature.update({ where, data: { enabled: true, config: { value: 'on' } } })
+    }
+  })
   await send('rooms/' + room.id + '/gifts', gift)
   await send('rooms/' + room.id + '/gifts', gift)
   assert.equal(await db.shopOrder.count({ where: { appId, requestId: gift.requestId } }), 1)
@@ -728,8 +798,14 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
   assert.match(await callsPage('?q=' + dropped.id), /已断线/)
   assert.ok(await db.auditLog.count({ where: { appId, action: 'calls.remove' } }))
   await api(b.access, 'rooms/' + room.id + '/end', {})
+  await send('pool-master/host-room', {}, 404)
+  await send('mine-party/host-room', {}, 404)
   for (const code of ['pool-master', 'mine-party'])
     await post('games', { action: 'board', name: code, code, source: 'score' })
+  const creationRule = { appId_key: { appId, key: 'rooms' } }
+  await db.appFeature.update({ where: creationRule, data: { config: { value: 'admin' } } })
+  for (const path of ['rooms', 'pool-master/host-room', 'mine-party/host-room']) await send(path, {}, 403)
+  await db.appFeature.update({ where: creationRule, data: { config: { value: 'user' } } })
   const pool = await send('pool-master/host-room', {})
   await api(b.access, 'rooms/' + pool.id + '/membership', {}, undefined, 'PUT')
   const requestId = crypto.randomUUID()
@@ -865,6 +941,119 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
   await Promise.all([send(purchase, sandbox), send(purchase, sandbox)])
   assert.equal(await db.walletTransaction.count({ where: { ...ledger, type: 'purchase' } }), signedLedgerCount + 1)
   signedCheck.mock.restore()
+  await t.test('头像框免费领取、规格校验、并发续费、到期重购及自动佩戴', async () => {
+    const buyer = await register('FrameBuyer')
+    const where = { appId, userId: buyer.id }
+    const orderFrame = (body: object, status?: number) => api(buyer.access, 'shop/orders', body, status)
+    const list = () => api(buyer.access, 'shop/products?type=avatar_frame')
+    const form = { action: 'goods', type: 'avatar_frame', name: '免费框', imageUrl: '/free.png', autoEquip: 'on' }
+    await post('shop', { ...form, code: 'free', price: '0' })
+    await post('shop', { ...form, code: 'bad', frameTerms: '1=5,1=7' }, 422)
+    await post('shop', { ...form, code: 'terms', name: '付费框', frameTerms: '1=5,7=20,30=50', renewable: 'on' })
+    const catalog = await list()
+    const free = catalog.find((p: any) => p.code === 'free')
+    const paid = catalog.find((p: any) => p.code === 'terms')
+    assert.deepEqual(paid.terms.map((t: any) => t.price), [5, 20, 50])
+    const page = await app.inject({ url: '/admin/manage/shop', headers: adminHeaders })
+    assert.match(page.body, /name="termId0"[^>]*value="legacy-86400"/)
+    assert.match(page.body, /name="termPrice2"[^>]*value="50"/)
+    assert.equal(paid.terms[0].termId, 'legacy-86400')
+    await post('shop', { action: 'editRecord', id: paid.id, editVersion: paid.updatedAt, name: '付费框',
+      sortOrder: '2', frameTerms: '1=5,7=20,30=55', renewable: 'on', autoEquip: 'on' })
+    const claim = { productId: free.id, expectedPrice: '0', requestId: token() }
+    const claimed = await orderFrame(claim, 201)
+    assert.equal(claimed.item.expiresAt, null)
+    assert.equal((await orderFrame(claim, 200)).idempotent, true)
+    await orderFrame({ ...claim, requestId: token() }, 409)
+    const wearing = async () => (await api(buyer.access, 'users/me')).avatarFrame?.productId
+    assert.equal(await wearing(), free.id)
+    const buy = { productId: paid.id, expectedPrice: '5', requestId: token(), durationSeconds: 86400 }
+    await orderFrame(buy, 400)
+    await db.wallet.updateMany({ where, data: { balance: 100 } })
+    await orderFrame({ ...buy, durationSeconds: 42 }, 400)
+    await orderFrame({ ...buy, durationSeconds: 2592000, expectedPrice: '50' }, 409)
+    const first = await orderFrame(buy, 201)
+    assert.equal(await wearing(), paid.id)
+    await orderFrame({ ...buy, requestId: token() }, 409)
+    const renew = { ...buy, requestId: token(), renew: true, durationSeconds: 604800, expectedPrice: '20' }
+    await orderFrame({ ...renew, requestId: buy.requestId }, 409)
+    const [one, two] = await Promise.all([orderFrame(renew), orderFrame(renew)])
+    assert.equal(one.order.id, two.order.id)
+    assert.equal(Date.parse(one.item.expiresAt) - Date.parse(first.item.expiresAt), 604800000)
+    assert.equal(Number(one.balance), 75)
+    const slot = 'shop/equipment/avatar_frame'
+    await api(buyer.access, slot, undefined, 200, 'DELETE')
+    assert.equal(await wearing(), undefined)
+    await api(buyer.access, slot, { inventoryItemId: first.item.id }, 200, 'PUT')
+    assert.equal(await wearing(), paid.id)
+    await db.inventoryItem.update({ where: { id: first.item.id }, data: { expiresAt: new Date(0) } })
+    assert.equal(await wearing(), undefined)
+    const expired = (await list()).find((p: any) => p.id === paid.id)
+    assert.deepEqual([expired.owned, expired.equipped, expired.expired], [false, false, true])
+    await api(buyer.access, slot, { inventoryItemId: first.item.id }, 409, 'PUT')
+    const again = await orderFrame({ ...buy, requestId: token(), durationSeconds: 2592000, expectedPrice: '55' }, 201)
+    assert.equal(Date.parse(again.item.expiresAt) - Date.parse(again.order.createdAt), 2592000000)
+    assert.equal(again.item.id, first.item.id)
+    assert.equal(Number(again.balance), 20)
+    await orderFrame({ ...buy, termId: 'legacy-86400' }, 200)
+    await orderFrame({ ...buy, termId: 'wrong' }, 409)
+    const rows = new FormData()
+    for (const [key, value] of Object.entries({
+      ...form, code: 'sameDays', termRows: '1', autoEquip: '', csrf: digest('csrf:' + sid),
+      appId, revision: '1', version: '1',
+    })) rows.set(key, value)
+    for (let i = 0; i < 20; i++) {
+      rows.set('days' + i, i < 2 ? '2' : '')
+      rows.set('termPrice' + i, ['6', '7'][i] ?? '')
+      rows.set('termId' + i, ['a', 'b'][i] ?? '')
+    }
+    const request = new Request('http://localhost', { method: 'POST', body: rows })
+    const created = await app.inject({
+      url: '/admin/manage/shop', method: 'POST', payload: Buffer.from(await request.arrayBuffer()),
+      headers: { ...adminHeaders, 'content-type': request.headers.get('content-type')! },
+    })
+    assert.equal(created.statusCode, 303)
+    const multi = (await list()).find((p: any) => p.code === 'sameDays')
+    const choice = { productId: multi.id, expectedPrice: '7', requestId: token() }
+    await orderFrame({ ...choice, durationSeconds: 172800 }, 400)
+    await orderFrame({ ...choice, termId: 'b', durationSeconds: 86400 }, 400)
+    await orderFrame({ ...choice, termId: 'b' }, 201)
+    await orderFrame({ ...choice, termId: 'a' }, 409)
+    await orderFrame({ ...choice, termId: 'b' }, 200)
+    assert.equal(await wearing(), paid.id)
+    assert.equal(await db.inventoryItem.count({ where }), 3)
+    const orderIds = async () => (await db.shopOrder.findMany({ where, select: { id: true } })).map(o => o.id).sort()
+    const beforeDeletion = await orderIds()
+    assert.equal(beforeDeletion.length, 5)
+    const reward = { action: 'options', optionVersion: 'new', detective: multi.id, detectiveScore: '60',
+      detectiveDays: '3', ocean: 'off', oceanScore: '200', oceanDays: '2' }
+    await post('games', { ...reward, detective: token() }, 422)
+    await post('games', reward)
+    const grant = (score: number) => db.$transaction(tx => grantDetectiveReward(tx, appId, c.id, score))
+    assert.equal((await grant(50)).status, 'locked')
+    const earned = await grant(60)
+    assert.equal(earned.productId, multi.id)
+    assert.equal(earned.durationSeconds, 259200)
+    assert.equal(earned.status, 'awarded')
+    await db.catalogProduct.update({ where: { id: multi.id }, data: { active: false } })
+    assert.deepEqual(await grant(100), earned)
+    assert.equal((await db.$transaction(tx => grantDetectiveReward(tx, appId, b.id, 100))).status, 'unavailable')
+    assert.equal((await db.$transaction(tx => oceanReward(tx, appId, c.id))).status, 'unavailable')
+    const alerts = { ...preference, events: [...preference.events, 'friend.request.accepted'] }
+    await api(buyer.access, 'push/preferences', alerts, 200, 'PUT')
+    assert.deepEqual(await api(buyer.access, 'push/preferences'), alerts)
+    await api(buyer.access, 'push/preferences', preference, 200, 'PUT')
+    assert.deepEqual(await api(buyer.access, 'push/preferences'), preference)
+    await db.userInteraction.create({ data: { appId, ownerId: a.id, targetId: buyer.id, kind: 'favorite' } })
+    await db.userBlock.create({ data: { appId, blockerId: buyer.id, blockedId: b.id } })
+    await api(buyer.access, 'users/me', { confirm: true }, 200, 'DELETE')
+    assert.deepEqual(await orderIds(), beforeDeletion)
+    assert.equal(await db.inventoryItem.count({ where }), 0)
+    assert.equal(await db.userEquipment.count({ where }), 0)
+    assert.equal(await db.pushPreference.count({ where }), 0)
+    assert.equal(await db.userInteraction.count({ where: { appId, targetId: buyer.id } }), 0)
+    assert.equal(await db.userBlock.count({ where: { appId, blockerId: buyer.id } }), 0)
+  })
   const oldLedger = await db.walletTransaction.count({ where: ledger })
   await api(a.access, 'users/me', { confirm: true }, undefined, 'DELETE')
   assert.equal(await db.walletTransaction.count({ where: ledger }), oldLedger)

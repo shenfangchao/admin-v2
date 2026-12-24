@@ -1,3 +1,4 @@
+import { saveSettingFields } from './settings-fields.js'
 import { Prisma } from '@prisma/client'
 import { textField, type Body, type Tx } from './accounts.js'
 import { FormError } from './catalog.js'
@@ -48,11 +49,7 @@ export async function changeCalls(tx: Tx, appId: string, action: string, body: B
     throw new FormError(422, '无效的通话管理操作')
   }
   const value = { mode, userIds: [...ids] }
-  await tx.appSetting.upsert({
-    where: { appId_key: { appId, key: videoKey } },
-    create: { appId, key: videoKey, value },
-    update: { value },
-  })
+  await saveSettingFields(tx, appId, videoKey, value)
   return { action, previous: current.mode, mode, memberId, count: ids.size }
 }
 

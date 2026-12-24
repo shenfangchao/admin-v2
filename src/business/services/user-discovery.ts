@@ -1,5 +1,10 @@
 import type { Prisma, User } from '@prisma/client'
-import { badRequest } from '../lib/errors.js'
+import type { FastifyRequest } from 'fastify'
+import { activeVoice, audioFields } from '../../profile-voice.js'
+import { equippedAvatarFrames } from './shop.js'
+import { friendFilter, profileFilter, socialPagination } from './social-common.js'
+import { pageMeta } from '../lib/http.js'
+import { badRequest, forbidden } from '../lib/errors.js'
 import { prisma } from '../lib/prisma.js'
 import { publicUser } from '../lib/dto.js'
 
@@ -98,4 +103,112 @@ function ageFromBirthday(date: Date | null) {
   )
     age--
   return age
+}
+
+export async function usersWithVoice(
+  request: FastifyRequest<{ Querystring: Record<string, string | undefined> }>,
+  friendsOnly = false,
+) {
+  const { query, tenant } = request
+  const appId = tenant.id
+  const viewerId = request.currentUser!.id
+  if (!tenant.features.includes('media') || !tenant.features.includes('profile'))
+    forbidden('用户资料或媒体功能未开启')
+  if (query.favoritesOnly !== undefined && !['true', 'false'].includes(query.favoritesOnly))
+    badRequest('favoritesOnly 只允许 true 或 false')
+  if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 128))
+    badRequest('搜索词不能超过 128 个字符')
+  const { page, pageSize, skip } = socialPagination(query)
+  const scope = tenant.rules.profile
+  if (scope !== 'all' && scope !== 'friends') return { data: [], meta: pageMeta(page, pageSize, 0) }
+
+  const filters = [friendsOnly ? friendFilter(appId, viewerId) : profileFilter(appId, viewerId, scope)]
+  const favorite = { appId, ownerId: viewerId, kind: 'favorite' }
+  if (query.favoritesOnly === 'true') filters.push({ interactionsReceived: { some: favorite } })
+  const audio = activeVoice(appId)
+  const hasRecording = { recordings: { some: { appId, selected: true, media: audio } } }
+  const q = query.q?.trim().replace(/^@/, '') || ''
+  if (q) {
+    // 用户名中的下划线按普通字符匹配。
+    const term = q.replace(/[\\%_]/g, '\\$&')
+    filters.push({ OR: [{ displayName: { contains: term } }, { username: { contains: term } }] })
+  }
+  // 好友与收藏属于用户关系，即使没有录音也保留该用户。
+  if (!friendsOnly && query.favoritesOnly !== 'true') {
+    const sources: Prisma.UserWhereInput[] = []
+    if (tenant.options.recordings) sources.push(hasRecording)
+    if (tenant.options.voiceIntro && (q || !tenant.options.recordings)) sources.push({ voiceIntro: audio })
+    if (!sources.length) return { data: [], meta: pageMeta(page, pageSize, 0) }
+    filters.push({ OR: sources })
+  }
+  const where: Prisma.UserWhereInput = {
+    appId,
+    status: 'active',
+    deletedAt: null,
+    id: { not: viewerId },
+    userBlockByBlockerId: { none: { appId, blockedId: viewerId } },
+    userBlockByBlockedId: { none: { appId, blockerId: viewerId } },
+    AND: filters,
+  }
+  const [users, total] = await prisma.$transaction([
+    prisma.user.findMany({
+      where,
+      skip,
+      take: pageSize,
+      orderBy: [{ sortOrder: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        displayName: true,
+        username: true,
+        avatarId: true,
+        avatarUrl: true,
+        interactionsReceived: { where: favorite, select: { id: true } },
+      },
+    }),
+    prisma.user.count({ where }),
+  ])
+  const ids = users.map((user) => user.id)
+  const [previews, frames] = await Promise.all([voicePreviews(appId, ids, tenant.options), equippedAvatarFrames(appId, ids)])
+  return {
+    data: users.map(({ interactionsReceived, ...user }) => ({
+      ...user,
+      ...previews.get(user.id),
+      avatarFrame: frames.get(user.id) ?? null,
+      viewerState: { favorited: interactionsReceived.length > 0 },
+    })),
+    meta: pageMeta(page, pageSize, total),
+  }
+}
+
+// 只读取已获准展示的用户，按页批量取当前录音和个人介绍。
+export async function voicePreviews(appId: string, userIds: string[], options: { recordings: boolean; voiceIntro: boolean }) {
+  type Audio = Prisma.MediaGetPayload<{ select: typeof audioFields }>
+  const previews = new Map<string, { selectedRecording: Audio | null; voiceIntro: Audio | null }>()
+  if (!userIds.length) return previews
+  for (const id of userIds) previews.set(id, { selectedRecording: null, voiceIntro: null })
+  if (!options.voiceIntro && !options.recordings) return previews
+  const files = await prisma.media.findMany({
+    where: {
+      ...activeVoice(appId),
+      ownerId: { in: userIds },
+      OR: [{ recording: { selected: true } }, { voiceIntros: { some: { appId } } }],
+    },
+    select: {
+      ...audioFields,
+      ownerId: true,
+      recording: { select: { selected: true, userId: true } },
+      voiceIntros: { where: { appId, id: { in: userIds } }, select: { id: true } },
+    },
+  })
+  for (const { ownerId, recording, voiceIntros, ...audio } of files) {
+    if (!ownerId) continue
+    const preview = previews.get(ownerId)!
+    if (options.recordings && recording?.selected && recording.userId === ownerId) {
+      preview.selectedRecording = audio
+      preview.voiceIntro = null
+    } else if (options.voiceIntro && !preview.selectedRecording && voiceIntros.some((user) => user.id === ownerId)) {
+      preview.voiceIntro = audio
+    }
+  }
+  return previews
 }

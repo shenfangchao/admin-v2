@@ -120,7 +120,7 @@ export default async function placeActions(app: FastifyInstance) {
     const data = await socialTransaction(async (tx) => {
       await lockActiveUsers(tx, appId, [userId])
       const note = await tx.content.findFirst({
-        where: { ...visibleNotes(appId), id: request.params.id, authorId: userId },
+        where: { ...visibleNotes(appId, [], userId, request.tenant.rules.places), id: request.params.id, authorId: userId },
         select: { id: true, placeNote: true },
       })
       if (!note?.placeNote) notFound('笔记不可用')
@@ -137,7 +137,7 @@ export default async function placeActions(app: FastifyInstance) {
     const appId = request.appContext.id
     const userId = request.currentUser!.id
     const { page, pageSize, skip } = socialPagination(request.query)
-    const where = readableLists(appId, userId, await blockedUserIds(appId, userId))
+    const where = readableLists(appId, userId, await blockedUserIds(appId, userId), request.tenant.rules.places)
     where.visibility = 'public'
     where.OR = [{ ownerId: userId }, { members: { some: { userId, accepted: true } } }]
     const [rows, total] = await prisma.$transaction([
@@ -163,7 +163,7 @@ export default async function placeActions(app: FastifyInstance) {
       let placeId: string | undefined
       if (resource === 'notes') {
         const note = await prisma.content.findFirst({
-          where: { ...visibleNotes(appId, await blockedUserIds(appId, userId)), id, visibility: 'place' },
+          where: { ...visibleNotes(appId, await blockedUserIds(appId, userId), userId, request.tenant.rules.places), id, visibility: 'place' },
           select: { placeNote: { select: { placeId: true } } },
         })
         placeId = note?.placeNote?.placeId

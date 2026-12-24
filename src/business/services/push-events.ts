@@ -56,13 +56,20 @@ export function remember(rule: Pick<PushConfig, 'appId' | 'enabled' | 'transport
   } else rules.delete(rule.appId)
 }
 
-export async function loadPushRules() {
-  rules.clear()
-  if (transport() === 'off') return
+export async function loadPushRules(appId?: string) {
+  if (transport() === 'off') {
+    if (appId) rules.delete(appId)
+    else rules.clear()
+    return
+  }
   const rows = await prisma.pushConfig.findMany({
-    where: { enabled: true, transport: transport() },
+    where: { appId, enabled: true, transport: transport(),
+      app: { active: true, features: { some: { key: 'push', enabled: true } } },
+    },
     select: { appId: true, enabled: true, transport: true, revision: true, events: true },
   })
+  if (appId) rules.delete(appId)
+  else rules.clear()
   for (const row of rows) remember(row)
 }
 

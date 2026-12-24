@@ -1,3 +1,4 @@
+import { ruleFor } from '../../catalog.js'
 import { notifyActivity } from '../services/notifications.js'
 import { stage } from '../services/realtime-events.js'
 import { randomUUID } from 'node:crypto'
@@ -11,6 +12,7 @@ import { jsonObject, pageMeta, stringArray } from '../lib/http.js'
 import { sendDirectMessage } from '../services/direct-messages.js'
 import { blockedUserIds } from '../services/user-blocks.js'
 import {
+  profileFilter,
   ensureNotBlocked,
   lockActiveUsers,
   socialPagination,
@@ -23,11 +25,11 @@ type Tx = Prisma.TransactionClient
 type Params = { id: string }
 const ok = (data: unknown) => ({ code: 0, message: 'ok', data, meta: {} })
 
-export function readableLists(appId: string, userId: string, blocked: string[]): Prisma.PlaceListWhereInput {
+export function readableLists(appId: string, userId: string, blocked: string[], scope: string): Prisma.PlaceListWhereInput {
   return {
     appId,
     status: 'published',
-    owner: { appId, status: 'active', deletedAt: null, id: { notIn: blocked } },
+    owner: { appId, status: 'active', deletedAt: null, id: { notIn: blocked }, AND: [profileFilter(appId, userId, scope)] },
     OR: [{ ownerId: userId }, { visibility: 'public' }, { members: { some: { userId, accepted: true } } }],
   }
 }
@@ -105,6 +107,13 @@ async function lockList(tx: Tx, appId: string, userId: string, id: string) {
     include: { members: { where: { userId } } },
   })
   if (!row) notFound('清单不可用')
+  if (row.ownerId !== userId) {
+    const feature = await tx.appFeature.findFirst({ where: { appId, key: 'places', enabled: true } })
+    const scope = ruleFor('places', feature?.config)
+    if (!feature || !await tx.user.count({ where: {
+      appId, id: row.ownerId, AND: [profileFilter(appId, userId, scope)],
+    } })) forbidden('清单不可见')
+  }
   await ensureNotBlocked(tx, appId, userId, row.ownerId)
   return row
 }
@@ -176,7 +185,7 @@ export default async function placeLists(app: FastifyInstance) {
     const appId = request.appContext.id
     const userId = request.currentUser!.id
     const blocked = await blockedUserIds(appId, userId)
-    const where = readableLists(appId, userId, blocked)
+    const where = readableLists(appId, userId, blocked, request.tenant.rules.places)
     const { ownerId, scope } = request.query
     if (scope === 'invites') {
       where.OR = [{ members: { some: { userId, accepted: false } } }]
@@ -214,7 +223,7 @@ export default async function placeLists(app: FastifyInstance) {
     const userId = request.currentUser!.id
     const blocked = await blockedUserIds(appId, userId)
     const row = await prisma.placeList.findFirst({
-      where: { ...readableLists(appId, userId, blocked), id: request.params.id },
+      where: { ...readableLists(appId, userId, blocked, request.tenant.rules.places), id: request.params.id },
       include: details(appId, blocked),
     })
     if (!row) notFound('清单不可用')
@@ -226,7 +235,7 @@ export default async function placeLists(app: FastifyInstance) {
     const userId = request.currentUser!.id
     const row = await prisma.placeList.findFirst({
       where: {
-        ...readableLists(appId, userId, await blockedUserIds(appId, userId)),
+        ...readableLists(appId, userId, await blockedUserIds(appId, userId), request.tenant.rules.places),
         id: request.params.id,
         visibility: 'public',
       },

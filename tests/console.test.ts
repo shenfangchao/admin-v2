@@ -109,6 +109,14 @@ test('跨应用配置、菜单、并发发布及授权即时生效', async (t) =
     (await operator.post('/admin/settings', { ...initial, ...current, features: 'unknown' })).statusCode,
     422,
   )
+  const directKey = { appId_key: { appId, key: 'direct' } }
+  const extension = { flags: ['a', 'b'], limit: 0, future: { allow: false } }
+  await db.appFeature.update({ where: directKey, data: { config: { value: 'friends', ...extension } } })
+  await db.appFeature.update({
+    where: { appId_key: { appId, key: 'places' } },
+    data: { config: { value: 'all', ...extension } },
+  })
+  assert.equal((await operator.post('/admin/settings', { ...initial, ...current, features: ['profile', 'calls'] })).statusCode, 422)
   const data = { ...initial, ...current, features: ['profile', 'direct', 'bottles'] }
   const answers = await Promise.all([
     operator.post('/admin/settings', data),
@@ -177,6 +185,10 @@ test('跨应用配置、菜单、并发发布及授权即时生效', async (t) =
   update.value = 'friends'
   assert.equal((await editor.post('/admin/modules/direct', update)).statusCode, 303)
   assert.equal((await client()).json().data.rules.direct, 'friends')
+  assert.deepEqual((await db.appFeature.findUniqueOrThrow({ where: directKey })).config, { value: 'friends', ...extension })
+  const disabled = await db.appFeature.findUniqueOrThrow({ where: { appId_key: { appId, key: 'places' } } })
+  assert.equal(disabled.enabled, false)
+  assert.deepEqual(disabled.config, { value: 'all', ...extension })
   async function memberVersion() {
     const page = await operator.get('/admin/members')
     return page.body.match(/name="memberVersion" value="([a-f0-9]{64})"/)![1]

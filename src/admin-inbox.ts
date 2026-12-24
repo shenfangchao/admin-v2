@@ -1,3 +1,4 @@
+import { saveSettingFields } from './settings-fields.js'
 import { randomUUID } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { textField, type Body, type Tx } from './accounts.js'
@@ -75,7 +76,7 @@ export async function inboxPanel(db: Tx, appId: string, grid: Grid, manager: boo
 export async function saveInboxRule(tx: Tx, appId: string, body: Body) {
   const type = textField(body.type, 64)
   if (!Object.hasOwn(inboxTypes, type)) throw new FormError(422, '未知通知类型')
-  const { rules, version } = await inboxRules(tx, appId)
+  const { version } = await inboxRules(tx, appId)
   if (version !== body.ruleVersion) throw new FormError(409, '模板已变更，请刷新后重试')
   const title = textField(body.title, 100, true)
   const text = textField(body.text, 2000, true)
@@ -83,10 +84,7 @@ export async function saveInboxRule(tx: Tx, appId: string, body: Body) {
   if (type !== 'system' && /{{|}}/.test((title + ' ' + text).replace(/{{(actorName|title|body)}}/g, ''))) {
     throw new FormError(422, '模板变量无效')
   }
-  rules[type] = { title, body: text, enabled }
-  const key = 'inbox_rules'
-  const value = rules
-  await tx.appSetting.upsert({ where: { appId_key: { appId, key } }, create: { appId, key, value }, update: { value } })
+  await saveSettingFields(tx, appId, 'inbox_rules', { [type]: { title, body: text, enabled } }, version)
   if (Object.hasOwn(activityText, type)) {
     const key = 'inbox_events'
     const where = { appId_key: { appId, key } }
@@ -109,7 +107,7 @@ async function checkDestination(tx: Tx, appId: string, enabled: string[], type: 
   let exists = 0
   if (type === 'user') exists = await tx.user.count({ where: { ...where, ...active } })
   if (type === 'note') exists = await tx.content.count({
-    where: { ...visibleNotes(appId), id },
+    where: { ...visibleNotes(appId, [], '', 'all'), id },
   })
   if (type === 'list') exists = await tx.placeList.count({
     where: { ...where, visibility: 'public', status: 'published', owner: { appId, ...active } },

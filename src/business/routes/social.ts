@@ -1,3 +1,4 @@
+import { profileVoice, selectedRecording } from '../../profile-voice.js'
 import { publish, stage } from '../services/realtime-events.js'
 import { equippedGoods } from '../services/virtual-goods.js'
 import { reportedUsers } from '../services/reported-users.js'
@@ -9,11 +10,12 @@ import { prisma } from '../lib/prisma.js'
 import { equippedAvatarFrame } from '../services/shop.js'
 import { publicUser } from '../lib/dto.js'
 import { findOrderedUsers } from '../services/user-order.js'
-import { blockedUserIds, crossRoomMembershipFilters } from '../services/user-blocks.js'
+import { blockedUserIds, crossRoomMembershipFilters, hasUserBlock } from '../services/user-blocks.js'
 import { createNotification } from '../services/notifications.js'
 import socialFeatures from './social-features.js'
-import { userDiscoveryFilters, userListWithState } from '../services/user-discovery.js'
+import { userDiscoveryFilters, userListWithState, usersWithVoice } from '../services/user-discovery.js'
 import {
+  profileFilter,
   lockActiveUsers,
   socialTransaction,
   friends,
@@ -35,12 +37,22 @@ export default async function socialRoutes(app: FastifyInstance) {
     '/',
     { preHandler: app.optionalUser },
     async (request) => {
+      if (request.query.withVoice === 'true') return usersWithVoice(request)
+      if (request.query.withVoice !== undefined && request.query.withVoice !== 'false')
+        badRequest('withVoice 只允许 true 或 false')
+      if (request.query.favoritesOnly !== undefined && !['true', 'false'].includes(request.query.favoritesOnly))
+        badRequest('favoritesOnly 只允许 true 或 false')
       const { page, pageSize, skip } = pagination(request.query)
       const q = request.query.q?.trim()
       const excluded = request.currentUser
         ? await blockedUserIds(request.appContext.id, request.currentUser.id)
         : []
       const filters = userDiscoveryFilters(request.query)
+      if (request.query.favoritesOnly === 'true')
+        filters.push({ interactionsReceived: { some: {
+          appId: request.appContext.id, ownerId: request.currentUser!.id, kind: 'favorite',
+        } } })
+      filters.push(profileFilter(request.appContext.id, request.currentUser!.id, request.tenant.rules.profile))
       if (request.query.excludeSelf === 'true' && request.currentUser)
         filters.push({ id: { not: request.currentUser.id } })
       const where = {
@@ -83,35 +95,42 @@ export default async function socialRoutes(app: FastifyInstance) {
     { preHandler: app.optionalUser },
     async (request) => {
       const user = await getUser(request.appContext.id, request.params.id)
-      const viewerId = request.currentUser?.id
-      const [avatarFrame, followers, following, relations, blocked] = await Promise.all([
-        equippedAvatarFrame(request.appContext.id, user.id),
-        prisma.userFollow.count({ where: { appId: request.appContext.id, followingId: user.id } }),
-        prisma.userFollow.count({ where: { appId: request.appContext.id, followerId: user.id } }),
-        viewerId
-          ? prisma.userFollow.findMany({
-              where: {
-                appId: request.appContext.id,
-                OR: [
-                  { followerId: viewerId, followingId: user.id },
-                  { followerId: user.id, followingId: viewerId },
-                ],
-              },
-              select: { followerId: true, followingId: true },
-            })
-          : [],
-        viewerId
-          ? prisma.userBlock.findUnique({
-              where: {
-                appId_blockerId_blockedId: {
-                  appId: request.appContext.id,
-                  blockerId: viewerId,
-                  blockedId: user.id,
-                },
-              },
-            })
-          : null,
-      ])
+      const appId = request.appContext.id
+      const viewerId = request.currentUser!.id
+      if (await hasUserBlock(appId, viewerId, user.id)) notFound('用户不存在')
+      const [avatarFrame, followers, following, relations, favorite, pending, voiceIntro, recording] = await Promise.all(
+        [
+          equippedAvatarFrame(request.appContext.id, user.id),
+          prisma.userFollow.count({ where: { appId: request.appContext.id, followingId: user.id } }),
+          prisma.userFollow.count({ where: { appId: request.appContext.id, followerId: user.id } }),
+          prisma.userFollow.findMany({
+            where: {
+              appId,
+              OR: [
+                { followerId: viewerId, followingId: user.id },
+                { followerId: user.id, followingId: viewerId },
+              ],
+            },
+            select: { followerId: true, followingId: true },
+          }),
+          prisma.userInteraction.findUnique({
+            where: {
+              appId_ownerId_targetId_kind: { appId, ownerId: viewerId, targetId: user.id, kind: 'favorite' },
+            },
+            select: { id: true },
+          }),
+          prisma.connectionRequest.findUnique({
+            where: { appId_pendingKey: { appId, pendingKey: [viewerId, user.id].sort().join(':') } },
+            select: { id: true, senderId: true, status: true },
+          }),
+          request.tenant.options.voiceIntro && request.tenant.features.includes('media')
+            ? profileVoice(prisma, appId, user.id, user.voiceIntroId)
+            : null,
+          request.tenant.options.recordings && request.tenant.features.includes('media') ? selectedRecording(prisma, appId, user.id) : null,
+        ],
+      )
+      const state = userViewerState(viewerId, user.id, relations, false)
+      const invitation = pending?.status === 'pending' && !state.mutual ? pending : null
       return {
         data: {
           ...publicUser(user),
@@ -119,8 +138,17 @@ export default async function socialRoutes(app: FastifyInstance) {
             ? { equipment: (await equippedGoods(request.appContext.id, [user.id])).get(user.id) || [] }
             : {}),
           avatarFrame,
+          username: user.username,
+          avatarId: user.avatarId,
+          voiceIntro,
+          selectedRecording: recording,
           stats: { followers, following },
-          viewerState: userViewerState(viewerId, user.id, relations, Boolean(blocked)),
+          viewerState: {
+            ...state,
+            favorited: !!favorite,
+            requestId: invitation?.id ?? null,
+            requestDirection: invitation ? (invitation.senderId === viewerId ? 'sent' : 'received') : null,
+          },
         },
         meta: {},
       }
@@ -137,7 +165,8 @@ export default async function socialRoutes(app: FastifyInstance) {
         request.params.id,
         request.query,
         false,
-        request.currentUser?.id,
+        request.currentUser!.id,
+        request.tenant.rules.profile,
       )
     },
   )
@@ -152,7 +181,8 @@ export default async function socialRoutes(app: FastifyInstance) {
         request.params.id,
         request.query,
         true,
-        request.currentUser?.id,
+        request.currentUser!.id,
+        request.tenant.rules.profile,
       )
     },
   )
@@ -297,7 +327,7 @@ export default async function socialRoutes(app: FastifyInstance) {
       if (crossMemberships.length) {
         await tx.roomMember.updateMany({
           where: { appId, leftAt: null, OR: crossMemberships },
-          data: { activeUserKey: null, handRaisedAt: null, leftAt: new Date() },
+          data: { activeUserKey: null, seatNumber: null, requestedSeatNumber: null, handRaisedAt: null, leftAt: new Date() },
         })
       }
     })
@@ -331,6 +361,7 @@ export default async function socialRoutes(app: FastifyInstance) {
       where: {
         appId: request.appContext.id,
         id: { in: rows.map((row) => row.followingId) },
+        AND: [profileFilter(request.appContext.id, request.currentUser!.id, request.tenant.rules.profile)],
         deletedAt: null,
       },
     })
@@ -347,6 +378,7 @@ export default async function socialRoutes(app: FastifyInstance) {
         request.query,
         false,
         request.currentUser!.id,
+        request.tenant.rules.profile,
       )
     },
   )
@@ -475,32 +507,28 @@ async function followerPage(
   appId: string,
   userId: string,
   query: Record<string, string | undefined>,
-  following = false,
-  viewerId?: string,
+  following: boolean,
+  viewerId: string,
+  scope: string,
 ) {
   const { page, pageSize, skip } = pagination(query)
-  const excluded = viewerId ? await blockedUserIds(appId, viewerId) : []
-  const excludedFilter = excluded.length
-    ? Prisma.sql`AND u.id NOT IN (${Prisma.join(excluded)})`
-    : Prisma.empty
-  const owner = following ? Prisma.sql`f.follower_id` : Prisma.sql`f.following_id`
-  const peer = following ? Prisma.sql`f.following_id` : Prisma.sql`f.follower_id`
-  const filter = Prisma.sql`f.app_id = ${appId} AND ${owner} = ${userId} AND u.appId = ${appId} AND u.status = 'active' AND u.deleted_at IS NULL ${excludedFilter}`
-  const [rows, counts] = await prisma.$transaction([
-    prisma.$queryRaw<Array<{ userId: string }>>(
-      Prisma.sql`SELECT u.id AS userId FROM user_follows f JOIN User u ON u.id = ${peer} WHERE ${filter} ORDER BY f.created_at DESC, f.id DESC LIMIT ${pageSize} OFFSET ${skip}`,
-    ),
-    prisma.$queryRaw<Array<{ total: bigint }>>(
-      Prisma.sql`SELECT COUNT(*) AS total FROM user_follows f JOIN User u ON u.id = ${peer} WHERE ${filter}`,
-    ),
+  const excluded = await blockedUserIds(appId, viewerId)
+  const visible: Prisma.UserWhereInput = {
+    appId, status: 'active', deletedAt: null, id: { notIn: excluded },
+    AND: [profileFilter(appId, viewerId, scope)],
+  }
+  const where: Prisma.UserFollowWhereInput = following
+    ? { appId, followerId: userId, followingIdRelation: visible }
+    : { appId, followingId: userId, followerIdRelation: visible }
+  const [rows, total] = await prisma.$transaction([
+    prisma.userFollow.findMany({
+      where, skip, take: pageSize, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { followerIdRelation: !following, followingIdRelation: following },
+    }),
+    prisma.userFollow.count({ where }),
   ])
-  const total = Number(counts[0]?.total ?? 0)
-  const people = await prisma.user.findMany({
-    where: { appId, id: { in: rows.map((row) => row.userId) }, status: 'active', deletedAt: null },
-  })
-  const userMap = new Map(people.map((user) => [user.id, publicUser(user)]))
   return {
-    data: rows.map((row) => userMap.get(row.userId)).filter(Boolean),
+    data: rows.map((row) => publicUser(following ? row.followingIdRelation : row.followerIdRelation)),
     meta: pageMeta(page, pageSize, total),
   }
 }

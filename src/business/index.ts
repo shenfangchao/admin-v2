@@ -1,3 +1,4 @@
+import { signupConfig } from '../accounts.js'
 import { friends } from './services/social-common.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { User, PrismaClient } from '@prisma/client'
@@ -31,6 +32,31 @@ export async function business(app: FastifyInstance, db: PrismaClient) {
     await app.requireUser(req)
 
     const tenant = req.tenant
+    if (!tenant.features.includes('profile')) throw new FormError(403, '用户资料未开启')
+    const cfg = await signupConfig(db, tenant.id)
+    const userId = req.login!.userId
+    if (cfg.enforceOnboarding && (cfg.steps.length || cfg.minInterests)) {
+      const profile = await db.signupProfile.findUnique({
+        where: { appId_userId: { appId: tenant.id, userId } }, select: { completedAt: true },
+      })
+      if (!profile?.completedAt) throw new FormError(403, '请先完成注册引导')
+    }
+    if (cfg.guestReadOnly && !['GET', 'HEAD'].includes(req.method)) {
+      const guest = await db.identity.findUnique({
+        where: { appId_userId_provider: { appId: tenant.id, userId, provider: 'guest' } },
+        select: { userId: true },
+      })
+      if (guest) {
+        const { guestFavorites, guestTicket, guestRecommendations } = tenant.options
+        const route = req.routeOptions.url
+        const allowed =
+          (guestFavorites && ['PUT', 'DELETE'].includes(req.method) &&
+            ['/api/v2/users/:id/favorite', '/api/v2/social/:id/favorite'].includes(route!)) ||
+          (guestTicket && req.method === 'POST' && route === '/api/v2/realtime/ticket') ||
+          (guestRecommendations && req.method === 'POST' && route === '/api/v2/places/recommendations')
+        if (!allowed) throw new FormError(403, '请先绑定邮箱')
+      }
+    }
     req.appContext = { ...tenant, appid: tenant.publicId, defaultLocale: tenant.locale }
     req.currentUser = req.login!.user
     req.authToken = { sessionId: req.login!.id }
@@ -72,6 +98,7 @@ const modules: Record<string, string> = {
   friends: 'places',
   budgets: 'records',
   expenses: 'records',
+  recordings: 'profile',
   records: 'records',
   push: 'push',
   realtime: 'realtime',
@@ -92,9 +119,17 @@ async function checkAccess(req: FastifyRequest, db: PrismaClient) {
   if (route.endsWith('-score')) key = 'games'
   if (route.includes('/mine-party')) requireFeature('games')
   if (route.includes('/reservations')) requireFeature('rooms')
+  if (route === 'rooms' && req.method === 'POST' && (req.body as { discoverItemId?: string })?.discoverItemId)
+    requireFeature('activities')
   if (route.includes('/gifts') || route.includes('-gift') || route.includes('/unlock/'))
     requireFeature('wallet')
   requireFeature(key)
+  if (base === 'recordings') {
+    requireFeature('media')
+    if (!req.tenant.options.recordings) throw new FormError(403, '个人录音未开启')
+  }
+  if (base === 'direct-gifts' || base === 'room-gifts' || route.endsWith('/gifts'))
+    requireFeature('shop')
   const post = req.method === 'POST'
   const data = (req.body ?? {}) as Record<string, unknown>
   const params = req.params as Record<string, string>
@@ -138,8 +173,8 @@ async function checkAccess(req: FastifyRequest, db: PrismaClient) {
     }
   }
   if (
-    ['users/:id', 'social/:id', 'users/:id/place-profile', 'users/:id/place-media'].includes(route) &&
-    params.id !== userId
+    (route.startsWith('users/:id/place') || /^(users|social)\/:id(\/(followers|following))?$/.test(route)) &&
+    params.id !== userId && !(route.startsWith('users/:id/place') && params.id === 'me')
   ) {
     if (
       rules.profile === 'self' ||
@@ -149,12 +184,10 @@ async function checkAccess(req: FastifyRequest, db: PrismaClient) {
   }
   if (req.method === 'PUT' && route.endsWith('/:id/follow') && rules.social === 'request')
     throw new FormError(403, '请先发送好友申请')
-  if (post && key === 'direct' && route.endsWith('/gifts') && !features.includes('shop'))
-    throw new FormError(403, '商城未开启')
   if (
     (post && ['discover', 'activities'].includes(route.replace(/\/$/, '')) && rules[key] !== 'on') ||
-    (post && route === 'rooms' && rules.rooms !== 'user') ||
-    (post && route === 'shop/orders' && rules.shop !== 'on') ||
+    (post && ['rooms', 'pool-master/host-room', 'mine-party/host-room'].includes(route) && rules.rooms !== 'user') ||
+    (post && (route === 'shop/orders' || route.endsWith('/gifts')) && rules.shop !== 'on') ||
     (post && key === 'content' && route.endsWith('/comments') && rules.content !== 'on') ||
     (route.includes('daily-check-in') && rules.wallet !== 'on') ||
     (['expenses', 'budgets'].includes(base) && rules.records !== 'on') ||

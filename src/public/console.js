@@ -6,7 +6,12 @@ for (const form of document.forms) {
       for (const flag of flags) {
         const missing = flag.dataset.needs
           .split(',')
-          .filter((key) => key && !flags.some((other) => other.value === key && other.checked))
+          .filter((key) => {
+            const dependency = flags.find((other) => other.value === key)
+            if (!key || dependency?.checked) return false
+            // 保留未补齐新依赖的旧组合，与服务端发布检查一致。
+            return !flag.defaultChecked || dependency?.defaultChecked
+          })
         flag.setCustomValidity(flag.checked && missing.length ? '请先勾选该功能下方列出的依赖项' : '')
       }
     })

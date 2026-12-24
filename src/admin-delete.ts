@@ -75,6 +75,51 @@ async function erasePublished(tx: Tx, appId: string, contentIds: string[], disco
   await tx.discoverItem.deleteMany({ where: { appId, id: discoverItemId } })
 }
 
+export async function eraseUserMessages(tx: Tx, appId: string, id: string) {
+  const filter = { appId, userId: id }
+  const messages = await tx.directMessage.findMany({
+    where: { appId, senderId: id },
+    select: { id: true, conversationId: true },
+  })
+  const rooms = await tx.roomMessage.findMany({
+    where: { appId, OR: [{ senderId: id }, { roomIdRelation: { hostId: id } }] },
+    select: { id: true },
+  })
+  await clearReferences(
+    tx,
+    appId,
+    [...messages, ...rooms].map((m) => m.id),
+  )
+  await tx.directMessage.deleteMany({ where: { appId, senderId: id } })
+  const memberships = await tx.conversationMember.findMany({
+    where: filter,
+    select: { conversationId: true },
+  })
+  await tx.conversationMember.deleteMany({ where: filter })
+  for (const { conversationId } of memberships) {
+    const remaining = await tx.conversationMember.count({ where: { appId, conversationId } })
+    if (!remaining) {
+      await eraseConversation(tx, appId, conversationId)
+      continue
+    }
+    // 单聊只剩本人时隐藏会话，避免解除拉黑关系后空会话重新出现在收件箱。
+    if (remaining === 1) {
+      await tx.conversation.updateMany({
+        where: { appId, id: conversationId, type: 'direct', deletedAt: null },
+        data: { deletedAt: new Date() },
+      })
+    }
+    const last = await tx.directMessage.findFirst({
+      where: { appId, conversationId, deletedAt: null },
+      orderBy: { sentAt: 'desc' },
+    })
+    await tx.conversation.updateMany({
+      where: { appId, id: conversationId },
+      data: { lastMessageAt: last?.sentAt ?? null },
+    })
+  }
+}
+
 export async function eraseUserData(tx: Tx, appId: string, id: string) {
   // 外键可删除互动行，但需要同步修正其他作者的公开计数。
   const filter = { appId, userId: id }
@@ -105,39 +150,7 @@ export async function eraseUserData(tx: Tx, appId: string, id: string) {
       where: { appId, id: row.contentId, bookmarkCount: { gt: 0 } },
       data: { bookmarkCount: { decrement: 1 } },
     })
-  const messages = await tx.directMessage.findMany({
-    where: { appId, senderId: id },
-    select: { id: true, conversationId: true },
-  })
-  const rooms = await tx.roomMessage.findMany({
-    where: { appId, OR: [{ senderId: id }, { roomIdRelation: { hostId: id } }] },
-    select: { id: true },
-  })
-  await clearReferences(
-    tx,
-    appId,
-    [...messages, ...rooms].map((m) => m.id),
-  )
-  await tx.directMessage.deleteMany({ where: { appId, senderId: id } })
-  const memberships = await tx.conversationMember.findMany({
-    where: filter,
-    select: { conversationId: true },
-  })
-  await tx.conversationMember.deleteMany({ where: filter })
-  for (const { conversationId } of memberships) {
-    if (!(await tx.conversationMember.count({ where: { appId, conversationId } }))) {
-      await eraseConversation(tx, appId, conversationId)
-      continue
-    }
-    const last = await tx.directMessage.findFirst({
-      where: { appId, conversationId, deletedAt: null },
-      orderBy: { sentAt: 'desc' },
-    })
-    await tx.conversation.updateMany({
-      where: { appId, id: conversationId },
-      data: { lastMessageAt: last?.sentAt ?? null },
-    })
-  }
+  await eraseUserMessages(tx, appId, id)
   await tx.driftBottle.updateMany({
     where: { appId, pickerId: id },
     data: { pickerId: null, status: 'removed' },
@@ -425,7 +438,8 @@ export async function eraseApp(tx: Tx, appId: string, publicId: string, revision
   await tx.ticket.deleteMany({ where })
   await tx.paymentAttempt.deleteMany({ where })
   await tx.migrationRecord.deleteMany({ where })
-  await tx.user.updateMany({ where, data: { avatarId: null } })
+  await tx.user.updateMany({ where, data: { avatarId: null, voiceIntroId: null } })
+  await tx.voiceRecording.deleteMany({ where })
   await tx.media.deleteMany({ where })
   await releaseObjects(tx, appId)
   await tx.user.deleteMany({ where })

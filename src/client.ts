@@ -1,3 +1,10 @@
+import { supportOptions, supportHistory } from './support.js'
+import { lockActiveUsers, socialTransaction } from './business/services/social-common.js'
+import { profileVoice, requireVoice, selectedRecording, voiceCategories } from './profile-voice.js'
+import { equippedAvatarFrame } from './business/services/shop.js'
+import { eraseUserMessages } from './admin-delete.js'
+import { leaveRoomsOnDeletion } from './business/services/room-live.js'
+import { bindGuest, recoverPassword, setRecovery } from './account-recovery.js'
 import {
   normalizeInviteCode,
   rewardRegistrationReferral,
@@ -5,7 +12,7 @@ import {
 } from './business/services/rewards.js'
 import { business } from './business/index.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { PrismaClient, User, UserSession } from '@prisma/client'
+import type { Prisma, PrismaClient, User, UserSession } from '@prisma/client'
 import { randomInt } from 'node:crypto'
 import { bootstrap } from './platform.js'
 import { digest, matches, token } from './auth.js'
@@ -21,6 +28,8 @@ import {
   newUser,
   normalize,
   publicUser,
+  onboardingStatus,
+  needsOnboarding,
   saveDraft,
   signupConfig,
   textField,
@@ -94,6 +103,7 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     if (!data.features.includes('profile')) return ok(req, data)
     const cfg = await signupConfig(db, id)
     const loginMethods = []
+    if (cfg.registration && cfg.guestLogin) loginMethods.push('guest')
     if (cfg.email) loginMethods.push('email')
     if (data.rules.phoneLogin && (data.rules.phoneLogin === 'password' || localCodes))
       loginMethods.push('phone')
@@ -101,6 +111,7 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     return ok(req, {
       ...data,
       loginMethods,
+      recoveryEnabled: cfg.email && cfg.recoveryEnabled,
       registration: cfg.registration,
       user: req.login ? publicUser(req.login.user) : null,
     })
@@ -134,6 +145,37 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     return ok(req, { testMode: true, code, expiresIn: 300 })
   })
 
+  api.post('/auth/guest', throttle, async (req, reply) => {
+    enabled(req, 'profile')
+    const appId = req.tenant.id
+    const cfg = await signupConfig(db, appId)
+    if (!cfg.registration || !cfg.guestLogin) throw new FormError(403, '游客注册未开放')
+    const body = req.body == null ? {} : bodyOf(req)
+    const result = await db.$transaction(async (tx) => {
+      const user = await newUser(tx, appId, 'guest', token(), { displayName: 'Guest' }, false)
+      return issue(tx, user, 'guest', body.deviceId)
+    })
+    return reply.code(201).send(ok(req, result))
+  })
+  api.post('/auth/bind-email', throttle, async (req) => {
+    const user = current(req)
+    const cfg = await signupConfig(db, user.appId)
+    if (!cfg.email) throw new FormError(403, '邮箱登录已关闭')
+    const result = await db.$transaction(async (tx) => {
+      await bindGuest(tx, user.appId, user.id, bodyOf(req))
+      return setRecovery(tx, user.appId, user.id, cfg.recoveryEnabled)
+    })
+    return ok(req, { ...result, isGuest: false, user: publicUser(user) })
+  })
+  api.post('/auth/reset-password', throttle, async (req) => {
+    enabled(req, 'profile')
+    const appId = req.tenant.id
+    const cfg = await signupConfig(db, appId)
+    if (!cfg.email || !cfg.recoveryEnabled) throw new FormError(403, '恢复码找回未开启')
+    const result = await db.$transaction((tx) => recoverPassword(tx, appId, bodyOf(req)))
+    for (const session of result.sessions) api.server.emit('sessionRevoked', appId, session.id)
+    return ok(req, { recoveryCode: result.recoveryCode })
+  })
   for (const action of ['register', 'login']) {
     api.post('/auth/' + action, throttle, async (req, reply) => {
       enabled(req, 'profile')
@@ -174,7 +216,8 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
               reward: rewards.referralReward,
             })
           }
-          return issue(tx, user, provider, body.deviceId)
+          const recovery = await setRecovery(tx, appId, user.id, !phone && cfg.recoveryEnabled)
+          return { ...(await issue(tx, user, provider, body.deviceId)), ...recovery }
         })
         return reply.code(201).send(ok(req, result))
       }
@@ -263,12 +306,25 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
   })
   api.get('/users/me', async (req) => {
     const user = current(req)
-    const profile = await db.signupProfile.findUnique({
-      where: { appId_userId: { appId: user.appId, userId: user.id } },
+    const guest = await db.identity.findFirst({
+      where: { appId: user.appId, userId: user.id, provider: 'guest' },
+      select: { userId: true },
     })
     const badges = (user.attributes as Record<string, unknown> | null)?.unreadBadges
-    return ok(req, { ...publicUser(user), onboardingCompleted: !!profile?.completedAt,
-      unreadBadges: typeof badges === 'boolean' ? badges : undefined })
+    return ok(req, {
+      ...publicUser(user),
+      username: user.username,
+      avatarFrame: await equippedAvatarFrame(user.appId, user.id),
+      selectedRecording: req.tenant.options.recordings && req.tenant.features.includes('media')
+        ? await selectedRecording(db, user.appId, user.id)
+        : null,
+      voiceIntro: req.tenant.options.voiceIntro && req.tenant.features.includes('media')
+        ? await profileVoice(db, user.appId, user.id, user.voiceIntroId)
+        : null,
+      isGuest: !!guest,
+      ...(await onboardingStatus(db, user)),
+      unreadBadges: typeof badges === 'boolean' ? badges : undefined,
+    })
   })
   api.patch('/users/me', async (req) => {
     const user = current(req),
@@ -277,17 +333,75 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     if (body.unreadBadges !== undefined) {
       if (typeof body.unreadBadges !== 'boolean') throw new FormError(422, '角标选项无效')
       const flag = body.unreadBadges ? 'true' : 'false'
-      return ok(req, await db.$transaction(async tx => {
-        await tx.$executeRaw`UPDATE User SET attributes = JSON_SET(attributes, '$.unreadBadges', CAST(${flag} AS JSON)) WHERE appId = ${user.appId} AND id = ${user.id}`
-        return updateUser(tx, user.appId, user.id, body)
-      }))
+      return ok(
+        req,
+        await db.$transaction(async (tx) => {
+          await tx.$executeRaw`UPDATE User SET attributes = JSON_SET(attributes, '$.unreadBadges', CAST(${flag} AS JSON)) WHERE appId = ${user.appId} AND id = ${user.id}`
+          return updateUser(tx, user.appId, user.id, body)
+        }),
+      )
     }
     return ok(req, await updateUser(db, user.appId, user.id, body))
+  })
+  api.route<{ Querystring: { voiceIntroId?: string } }>({
+    method: ['PUT', 'DELETE'],
+    url: '/users/me/voice-intro',
+    handler: async (req) => {
+      const user = current(req)
+      const { appId, id: userId } = user
+      const publishing = req.method === 'PUT'
+      if (!req.tenant.options.voiceIntro) throw new FormError(403, '语音介绍未开启')
+      if (publishing && req.tenant.rules.media !== 'all') throw new FormError(403, '音视频上传未开启')
+      const input = publishing ? bodyOf(req) : null
+      const next = input ? textField(input.voiceIntroId, 36) : null
+      const expected = input ? input.previousVoiceIntroId : req.query.voiceIntroId
+      const result = await db.$transaction(async (tx) => {
+        await lockActiveUsers(tx, appId, [userId])
+        const where = { appId_id: { appId, id: userId } }
+        const { voiceIntroId: old } = await tx.user.findUniqueOrThrow({
+          where,
+          select: { voiceIntroId: true },
+        })
+        if (old === next) return { voiceIntroId: old, voiceIntro: await profileVoice(tx, appId, userId, old) }
+        if (expected !== undefined && expected !== old)
+          throw new FormError(409, '语音介绍已变化，请刷新后重试')
+        const cfg = await signupConfig(tx, appId)
+        const profile = await tx.signupProfile.findUnique({ where: { appId_userId: { appId, userId } } })
+        if (publishing && needsOnboarding(cfg, profile?.completedAt))
+          throw new FormError(403, '请先完成注册引导')
+        const voiceIntro = next ? await requireVoice(tx, appId, userId, next) : null
+        await tx.user.update({ where, data: { voiceIntroId: next } })
+        // 同步完成后的引导快照，移除介绍不重置引导完成时间。
+        if (profile?.completedAt) {
+          const draft = { ...(profile.draft as Record<string, Prisma.InputJsonValue>) }
+          if (next) draft.voiceIntroId = next
+          else delete draft.voiceIntroId
+          await tx.signupProfile.update({
+            where: { appId_userId: { appId, userId } },
+            data: { draft, revision: { increment: 1 } },
+          })
+        }
+        if (old) await removeMedia(tx, appId, old, userId, { keepReferenced: true })
+        return { voiceIntroId: next, voiceIntro }
+      })
+      return ok(req, result)
+    },
   })
   api.delete('/users/me', async (req) => {
     const user = current(req)
     if (bodyOf(req).confirm !== true) throw new FormError(422, '请确认注销')
-    await db.$transaction((tx) => deleteUser(tx, user.appId, user.id))
+    const sessions = await socialTransaction(async (tx) => {
+      await lockActiveUsers(tx, user.appId, [user.id])
+      const sessions = await tx.userSession.findMany({
+        where: { appId: user.appId, userId: user.id, revokedAt: null },
+        select: { id: true },
+      })
+      await leaveRoomsOnDeletion(tx, user.appId, user.id)
+      await eraseUserMessages(tx, user.appId, user.id)
+      await deleteUser(tx, user.appId, user.id)
+      return sessions
+    })
+    for (const session of sessions) api.server.emit('sessionRevoked', user.appId, session.id)
     return ok(req, { deleted: true })
   })
   api.get('/onboarding/config', async (req) => {
@@ -312,7 +426,7 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
       return ok(
         req,
         await db.$transaction((tx) =>
-          saveDraft(tx, user, bodyOf(req), step === 'complete', req.tenant.features.includes('media')),
+          saveDraft(tx, user, bodyOf(req), step === 'complete', req.tenant.features.includes('media'), req.tenant.options.voiceIntro),
         ),
       )
     })
@@ -321,9 +435,23 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     enabled(req, 'media')
     const user = current(req)
     const category = String((req.query as { category?: string }).category ?? 'content')
-    if (!['content', 'avatar', 'message'].includes(category)) throw new FormError(422, '未知媒体用途')
+    if (!['content', 'avatar', 'message', ...voiceCategories].includes(category))
+      throw new FormError(422, '未知媒体用途')
+    const body = bodyOf(req)
+    const audio = voiceCategories.includes(category)
+    if (audio && !req.tenant.options.voiceIntro && !req.tenant.options.recordings)
+      throw new FormError(403, '个人语音功能未开启')
+    // 时长仅供展示，缺失或无法存储时留空，不影响上传和发布。
+    const ms = Number(body.durationMs)
+    const voice = audio
+      ? {
+          requestId: textField(body.requestId, 96, true) || undefined,
+          durationMs: Number.isInteger(ms) && ms > 0 && ms <= 2147483647 ? ms : undefined,
+        }
+      : undefined
     const file = await db.$transaction(
-      (tx) => upload(tx, user.appId, user.id, bodyOf(req).file, req.tenant.rules.media, category),
+      (tx) =>
+        upload(tx, user.appId, user.id, body.file, req.tenant.rules.media, audio ? 'voice' : category, voice),
       { timeout: 45000 },
     )
     return reply.code(201).send(ok(req, file))
@@ -383,16 +511,32 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     await db.acceptance.upsert({ where: { appId_userId_locale_revision: data }, create: data, update: {} })
     return ok(req, { accepted: true })
   })
+  api.get('/reports/options', async (req) => {
+    enabled(req, 'moderation')
+    const user = current(req)
+    return ok(req, await supportOptions(db, user.appId))
+  })
+  api.get<{ Querystring: Record<string, string> }>('/reports/history', async (req) => {
+    enabled(req, 'moderation')
+    const user = current(req)
+    const result = await db.$transaction((tx) => supportHistory(tx, user.appId, user.id, req.query))
+    return { data: result.data, meta: { ...result.meta, requestId: req.id } }
+  })
   api.post('/reports', async (req, reply) => {
     enabled(req, 'moderation')
     const user = current(req)
     const body = bodyOf(req)
     const targetType = textField(body.targetType, 20),
       targetId = textField(body.targetId, 36)
+    const options = await supportOptions(db, user.appId)
+    const reason = textField(body.reason, 160)
+    if (options.userOnly && targetType !== 'user') throw new FormError(422, '该应用仅支持举报用户')
+    if (targetType === 'user' && options.reasons.length && !options.reasons.includes(reason))
+      throw new FormError(422, '请选择有效举报原因')
     const where = { appId: user.appId, id: targetId }
     let valid = false
     if (targetType === 'user' && targetId.toLowerCase() !== user.id)
-      valid = !!(await db.user.findFirst({ where }))
+      valid = !!(await db.user.findFirst({ where: { ...where, status: 'active', deletedAt: null } }))
     if (targetType === 'media' && req.tenant.features.includes('media'))
       valid = !!(await db.media.findFirst({ where: { ...where, shared: true } }))
     if (targetType === 'room' && req.tenant.features.includes('rooms'))
@@ -426,17 +570,13 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
         },
       }))
     if (!valid) throw new FormError(404, '举报对象不存在')
-    const data = await db.ticket.create({
-      data: {
-        appId: user.appId,
-        reporterId: user.id,
-        kind: 'report',
-        targetType,
-        targetId,
-        reason: textField(body.reason, 160),
-        detail: textField(body.detail, 3000, true),
-      },
-      select: { id: true, status: true },
+    const detail = textField(body.detail, options.detailLimit, true)
+    const data = await db.$transaction(async (tx) => {
+      await lockActiveUsers(tx, user.appId, targetType === 'user' ? [user.id, targetId] : [user.id])
+      return tx.ticket.create({
+        data: { appId: user.appId, reporterId: user.id, kind: 'report', targetType, targetId, reason, detail },
+        select: { id: true, status: true },
+      })
     })
     return reply.code(201).send(ok(req, data))
   })
@@ -460,16 +600,20 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     if (req.login) current(req)
     else if (req.tenant.rules.moderation !== 'on') invalid()
     const body = bodyOf(req)
-    const data = await db.ticket.create({
-      data: {
-        appId: req.tenant.id,
-        reporterId: req.login?.userId,
-        kind: 'feedback',
-        reason: '用户反馈',
-        detail: textField(body.content, 3000),
-        contact: textField(body.contact, 190, true),
-      },
-      select: { id: true, status: true },
+    const appId = req.tenant.id
+    const reporterId = req.login?.userId
+    const options = await supportOptions(db, appId)
+    const topic = textField(body.topic, 160, true)
+    if (options.topics.length && !options.topics.includes(topic))
+      throw new FormError(422, '请选择有效客服分类')
+    const detail = textField(body.content, options.detailLimit, Boolean(topic))
+    const contact = textField(body.contact, 190, true)
+    const data = await db.$transaction(async (tx) => {
+      if (reporterId) await lockActiveUsers(tx, appId, [reporterId])
+      return tx.ticket.create({
+        data: { appId, reporterId, kind: 'feedback', reason: topic || '用户反馈', detail, contact },
+        select: { id: true, status: true },
+      })
     })
     return reply.code(201).send(ok(req, data))
   })

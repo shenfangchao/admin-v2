@@ -44,7 +44,7 @@ const ratings={Favorite:'最爱',Liked:'喜欢',Okay:'一般',Disliked:'不喜�
           <% for(const item of panel.places){ %><option value="<%= item.id %>"><%= item.title %> · <%= item.section %></option><% } %></select></label>
           <div class="pair">
             <label>到访状态<select name="visitStatus"><option>Visited</option><option>Want to try</option></select></label>
-            <label>评价<select name="rating"><option value="">未评价</option><% for(const [v,t] of Object.entries(ratings)){ %><option value="<%= v %>"><%= t %></option><% } %></select></label>
+            <label>评价<select name="rating"><option value="">未评价</option><% for(const [v,t] of Object.entries(ratings)){ if(!allowedRatings.includes(v)) continue; %><option value="<%= v %>"><%= t %></option><% } %></select></label>
           </div>
           <% if(isNote){ %>
             <label>关联清单<select name="listId"><option value="">不关联</option><% for(const item of panel.lists){ %><option value="<%= item.id %>"><%= item.title %> · <%= item.owner.displayName %></option><% } %></select></label>

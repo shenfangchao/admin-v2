@@ -3,13 +3,21 @@ import { prisma } from '../lib/prisma.js'
 import { badRequest } from '../lib/errors.js'
 import { pageMeta } from '../lib/http.js'
 import { friendFilter, socialPagination as pagination } from '../services/social-common.js'
+import { equippedAvatarFrames } from '../services/shop.js'
 import { publicUser } from '../lib/dto.js'
+import { usersWithVoice, voicePreviews } from '../services/user-discovery.js'
 import { blockedUserIds } from '../services/user-blocks.js'
 import {
   createConnectionRequest,
   respondConnectionRequest,
   setUserInteraction,
 } from '../services/user-connections.js'
+
+function withVoice(query: Record<string, string | undefined>) {
+  if (query.withVoice !== undefined && !['true', 'false'].includes(query.withVoice))
+    badRequest('withVoice 只允许 true 或 false')
+  return query.withVoice === 'true'
+}
 
 export default async function socialFeatures(app: FastifyInstance) {
   app.addHook('preHandler', app.requireUser)
@@ -92,6 +100,7 @@ export default async function socialFeatures(app: FastifyInstance) {
   app.get<{ Querystring: Record<string, string | undefined> }>('/me/requests', async (request) => {
     const appId = request.appContext.id,
       userId = request.currentUser!.id
+    const includeVoice = withVoice(request.query)
     const direction = request.query.direction ?? 'received',
       status = request.query.status ?? 'pending'
     if (!['sent', 'received'].includes(direction)) badRequest('列表方向只允许 sent 或 received')
@@ -117,11 +126,32 @@ export default async function socialFeatures(app: FastifyInstance) {
       }),
       prisma.connectionRequest.count({ where }),
     ])
+    const { features, rules } = request.tenant
+    const peers = rows.map((row) => (direction === 'received' ? row.senderId : row.recipientId))
+    let visible: string[] = []
+    if (peers.length && features.includes('profile')) {
+      if (rules.profile === 'all') visible = peers
+      if (rules.profile === 'friends') {
+        const friends = await prisma.user.findMany({
+          where: { AND: [friendFilter(appId, userId), { id: { in: peers } }] },
+          select: { id: true },
+        })
+        visible = friends.map((user) => user.id)
+      }
+    }
+    const previews = await voicePreviews(appId, includeVoice && features.includes('media') ? visible : [], request.tenant.options)
+    function participant(user: (typeof rows)[number]['sender']) {
+      if (user.id !== userId && !visible.includes(user.id))
+        return { id: user.id, displayName: user.displayName, avatarUrl: user.avatarUrl }
+      const preview = previews.get(user.id)
+      if (!preview) return publicUser(user)
+      return { ...publicUser(user), username: user.username, ...preview }
+    }
     return {
       data: rows.map(({ sender, recipient, pendingKey: _pending, ...row }) => ({
         ...row,
-        sender: publicUser(sender),
-        recipient: publicUser(recipient),
+        sender: participant(sender),
+        recipient: participant(recipient),
       })),
       meta: pageMeta(page, pageSize, total),
     }
@@ -140,12 +170,21 @@ export default async function socialFeatures(app: FastifyInstance) {
   app.get<{ Querystring: Record<string, string | undefined> }>('/me/friends', async (request) => {
     const appId = request.appContext.id,
       userId = request.currentUser!.id
+    if (withVoice(request.query)) return usersWithVoice(request, true)
     const where = friendFilter(appId, userId)
     const { page, pageSize, skip } = pagination(request.query)
     const [users, total] = await prisma.$transaction([
       prisma.user.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: pageSize }),
       prisma.user.count({ where }),
     ])
-    return { data: users.map(publicUser), meta: pageMeta(page, pageSize, total) }
+    const frames = await equippedAvatarFrames(appId, users.map((user) => user.id))
+    return {
+      data: users.map((user) => {
+        if (request.tenant.rules.profile === 'self')
+          return { id: user.id, displayName: user.displayName, avatarUrl: user.avatarUrl }
+        return { ...publicUser(user), avatarFrame: frames.get(user.id) ?? null }
+      }),
+      meta: pageMeta(page, pageSize, total),
+    }
   })
 }

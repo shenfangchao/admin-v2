@@ -1,3 +1,6 @@
+import { readOptions } from './module-options.js'
+import { presenceUntil } from './business/services/room-live.js'
+import { roomMicLimit } from './business/services/room-mic.js'
 import { attachments } from './admin-media.js'
 import { randomUUID } from 'node:crypto'
 import { type Tx, type Body, textField } from './accounts.js'
@@ -118,20 +121,22 @@ export async function addRecord(
       },
     })
   if (key === 'rooms') {
+    const micLimit = await roomMicLimit(tx, appId)
     const room = await tx.room.create({
       data: {
         appId,
         hostId: userId,
         activeHostKey: userId,
+        micLimit,
         coverUrl: files[0]?.publicUrl,
         name: title,
         topic: textField(body.text, 100, true),
-        settings: {},
+        settings: { _roomKind: 'standard' },
         tags: [],
       },
     })
     await tx.roomMember.create({
-      data: { appId, userId, roomId: room.id, role: 'host', activeUserKey: userId },
+      data: { appId, userId, roomId: room.id, role: 'host', activeUserKey: userId, seatNumber: micLimit ? 1 : null, presenceUntil: micLimit ? presenceUntil(true) : null, muted: !!micLimit && (await readOptions(tx, appId)).muted },
     })
     return room
   }
