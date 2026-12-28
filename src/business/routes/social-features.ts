@@ -5,7 +5,7 @@ import { pageMeta } from '../lib/http.js'
 import { friendFilter, socialPagination as pagination } from '../services/social-common.js'
 import { equippedAvatarFrames } from '../services/shop.js'
 import { publicUser } from '../lib/dto.js'
-import { usersWithVoice, voicePreviews } from '../services/user-discovery.js'
+import { includeVoices, usersWithVoice, voicePreviews } from '../services/user-discovery.js'
 import { blockedUserIds } from '../services/user-blocks.js'
 import {
   createConnectionRequest,
@@ -170,7 +170,8 @@ export default async function socialFeatures(app: FastifyInstance) {
   app.get<{ Querystring: Record<string, string | undefined> }>('/me/friends', async (request) => {
     const appId = request.appContext.id,
       userId = request.currentUser!.id
-    if (withVoice(request.query)) return usersWithVoice(request, true)
+    const both = includeVoices(request.query)
+    if (withVoice(request.query) || both) return usersWithVoice(request, true)
     const where = friendFilter(appId, userId)
     const { page, pageSize, skip } = pagination(request.query)
     const [users, total] = await prisma.$transaction([

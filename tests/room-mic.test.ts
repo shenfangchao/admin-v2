@@ -92,28 +92,26 @@ test('八麦房并发审批、听众入房、麦位回收和实时事件范围',
   t.after(() => ws.terminate())
   process.env.AGORA_VIDEO_APP_ID = 'a'.repeat(32)
   process.env.AGORA_VIDEO_CERTIFICATE = 'b'.repeat(32)
-  async function configure(practice: string, rtc = false, confirm = false) {
+  async function configure(rtc = false, confirm = false) {
     const config = await roomOptions(db, appId)
     return db.$transaction((tx) =>
       businessChange(tx, appId, 'rooms', 'roomRuntime', {
-        practice,
         rtcEnabled: rtc ? 'on' : '',
         confirmCoHost: confirm ? 'on' : '',
         runtimeVersion: config.version,
       }),
     )
   }
-  await configure('empty')
-  assert.equal((await call(0, 'GET', '?status=active')).meta.showPractice, true)
+  const livePath = '?status=active&liveOnly=true'
+  const empty = await call(0, 'GET', livePath + '&includePractice=true')
+  assert.deepEqual(empty.data, [])
+  assert.equal(empty.meta.practiceItems, undefined)
+  assert.equal(empty.meta.showPractice, undefined)
   const room = (
     await call(0, 'POST', '', { name: 'Golden hour', topic: 'Travel', settings: { micLimit: 99 } }, 201)
   ).data
   assert.equal(room.micLimit, 8)
-  assert.equal((await call(0, 'GET', '?status=active')).meta.showPractice, false)
-  await configure('always')
-  assert.equal((await call(0, 'GET', '?status=active')).meta.showPractice, true)
-  await configure('off')
-  assert.equal((await call(0, 'GET', '?status=active')).meta.showPractice, false)
+  assert.deepEqual((await call(0, 'GET', livePath)).data.map((r: { id: string }) => r.id), [room.id])
   base += '/' + room.id
   const info = async () => (await call(0, 'GET', '')).data
   const join = (i: number) => call(i, 'PUT', '/membership')
@@ -122,9 +120,11 @@ test('八麦房并发审批、听众入房、麦位回收和实时事件范围',
     call(i, 'PUT', '/hand-raise', { seatNumber }, status)
   assert.equal((await info()).members[0].seatNumber, 1)
   await call(0, 'POST', '/rtc-token', {}, 403)
-  await assert.rejects(configure('empty', true, false), /鉴权/)
-  await configure('empty', true, true)
+  await assert.rejects(configure(true, false), /鉴权/)
+  await configure(true, true)
   await call(10, 'POST', '/rtc-token', {}, 404)
+  await call(10, 'PUT', '/membership', { resumeJoinedAt: new Date().toISOString() }, 409)
+  assert.equal(await db.roomMember.count({ where: { appId, roomId: room.id, userId: users[10]!.id } }), 0)
   const checkToken = async (i: number, canPublish: boolean) => {
     const { data } = await call(i, 'POST', '/rtc-token', { role: 'host', userId: users[0]!.id })
     assert.equal(data.canPublish, canPublish)
@@ -142,7 +142,26 @@ test('八麦房并发审批、听众入房、麦位回收和实时事件范围',
   await call(0, 'PUT', '/mic', { muted: false })
   await checkToken(0, true)
   await call(0, 'DELETE', speaker(0), undefined, 400)
-  for (let i = 1; i <= 8; i++) await join(i)
+  for (let i = 1; i < 8; i++) await join(i)
+  await t.test('游客收听权限不授予上麦、发言和房间管理权限', async () => {
+    const guest = { appId, userId: users[8]!.id, provider: 'guest' }
+    await db.identity.create({ data: { ...guest, subject: token() } })
+    const setting = await db.appSetting.create({ data: {
+      appId, key: 'profile_options', value: { guestPreview: true, guestPermissions: ['rooms.list', 'rooms.join'] },
+    } })
+    try {
+      await join(8)
+      await call(8, 'GET', '')
+      await call(8, 'GET', '/messages')
+      await checkToken(8, false)
+      await raise(8, 2, 403)
+      await call(8, 'POST', '/messages', { body: 'Hi' }, 403)
+      await call(8, 'POST', '/end', {}, 403)
+    } finally {
+      await db.identity.delete({ where: { appId_userId_provider: guest } })
+      await db.appSetting.delete({ where: { id: setting.id } })
+    }
+  })
   await call(1, 'PUT', '/mic', { muted: false }, 403)
   await checkToken(1, false)
   assert.equal(events.find((e) => e.data.action === 'joined')?.data.userId, users[1]!.id)
@@ -199,7 +218,14 @@ test('八麦房并发审批、听众入房、麦位回收和实时事件范围',
   await checkToken(1, false)
   await call(9, 'PUT', '/hand-raise', {})
   assert.equal((await call(0, 'PUT', speaker(9))).data.seatNumber, 2)
+  const session9 = (await call(9, 'GET', '?includeRuntime=true')).data
+  assert.equal(session9.runtime.heartbeatSeconds, 15)
+  assert.equal(session9.runtime.rtcEnabled, true)
+  assert.equal(session9.runtime.textLimit, 120)
+  assert.equal(full.runtime, undefined)
   await call(9, 'DELETE', '/membership')
+  const denied = await call(9, 'PUT', '/membership', { resumeJoinedAt: session9.viewerMember.joinedAt }, 409)
+  assert.equal(denied.error.code, 'ROOM_RESUME_DENIED')
   await join(9)
   assert.equal((await info()).micCount, 7)
   await raise(9, 2)
@@ -210,7 +236,7 @@ test('八麦房并发审批、听众入房、麦位回收和实时事件范围',
   assert.deepEqual(sent.map((row) => row.status).sort(), [200, 201])
   await call(10, 'GET', '/messages', undefined, 404)
   assert.equal((await call(0, 'GET', '/messages')).data.length, 1)
-  const messages = events.filter((e) => e.type === 'room.message.created')
+  const messages = events.filter((e) => e.type === 'room.message.created' && e.data.roomId === room.id)
   assert.equal(messages.length, 1)
   const recipients = await audience(messages[0]!)
   assert.equal(recipients.size, 10)
@@ -219,6 +245,15 @@ test('八麦房并发审批、听众入房、麦位回收和实时事件范围',
   await call(9, 'POST', '/messages', { body: 'a', attributes: { type: 'reaction' } }, 400)
   await call(9, 'POST', '/messages', { body: '👋'.repeat(120) }, 201)
   await call(9, 'POST', '/messages', { body: 'あ'.repeat(121) }, 400)
+  const tail = await call(9, 'GET', '/messages?recent=true&limit=2')
+  assert.equal(tail.meta.hasMore, true)
+  const older = await call(9, 'GET', '/messages?before=' + tail.meta.nextBefore)
+  assert.equal(older.data.length, 1)
+  assert.equal(older.meta.hasMore, false)
+  const newer = await call(9, 'GET', '/messages?after=' + older.meta.nextAfterCursor)
+  assert.deepEqual(newer.data, tail.data)
+  await call(9, 'GET', '/messages?before=' + tail.meta.nextBefore + '&after=' + tail.meta.nextAfterCursor, undefined, 400)
+  const session2 = (await call(2, 'GET', '')).data.viewerMember
   const expire = (i: number) =>
     db.roomMember.updateMany({
       where: { appId, roomId: room.id, userId: users[i]!.id },
@@ -229,8 +264,16 @@ test('八麦房并发审批、听众入房、麦位回收和实时事件范围',
   await expireRoomMembers()
   assert.equal((await info()).micCount, 6)
   await call(2, 'POST', '/rtc-token', {}, 404)
+  await call(2, 'PUT', '/membership', { resumeJoinedAt: 'stale' }, 409)
+  const resumed = await call(2, 'PUT', '/membership', { resumeJoinedAt: session2.joinedAt })
+  assert.equal(resumed.data.charged, false)
+  const restored = (await call(2, 'POST', '/heartbeat', {})).data
+  assert.equal(restored.role, 'listener')
+  assert.equal(restored.muted, true)
+  assert.equal(restored.seatNumber, null)
+  await checkToken(2, false)
+  await call(2, 'PUT', '/membership', { resumeJoinedAt: session2.joinedAt }, 409)
   await join(2)
-  assert.equal((await call(2, 'POST', '/heartbeat', {})).data.role, 'listener')
   await call(9, 'POST', '/end', {}, 403)
   await call(0, 'POST', '/end', {})
   assert.equal((await audience(events.find((e) => e.type === 'room.ended')!)).size, 10)
@@ -255,22 +298,34 @@ test('八麦房并发审批、听众入房、麦位回收和实时事件范围',
   assert.equal(next.micLimit, 3)
   assert.equal((await db.roomMember.findFirstOrThrow({ where: { appId, roomId: next.id } })).muted, false)
   base += '/' + next.id
+  const current = (await call(0, 'GET', '?includeRuntime=true')).data
+  assert.equal(current.runtime.textLimit, 2)
+  assert.deepEqual(current.runtime.reactions, ['👍'])
+  assert.equal(current.runtime.muted, false)
   await call(0, 'POST', '/messages', { body: 'abc' }, 400)
   await call(0, 'POST', '/messages', { body: '✨', attributes: { type: 'reaction' } }, 400)
   await call(0, 'POST', '/messages', { body: '👍', attributes: { type: 'reaction' } }, 201)
   await join(1)
+  await join(3)
+  const removed = (await call(3, 'GET', '')).data.viewerMember
+  await db.roomMember.deleteMany({ where: { appId, roomId: next.id, userId: users[3]!.id } })
+  await call(3, 'PUT', '/membership', { resumeJoinedAt: removed.joinedAt }, 409)
   await db.roomMember.updateMany({
     where: { appId, roomId: next.id, role: 'host' },
     data: { presenceUntil: new Date(0) },
   })
   await call(0, 'POST', '/heartbeat', {}, 409)
+  base = '/api/v2/rooms'
+  assert.deepEqual((await call(0, 'GET', livePath)).data, [])
+  assert.equal((await call(0, 'GET', '?status=active')).data[0].id, next.id)
+  base += '/' + next.id
   await expireRoomMembers()
   assert.equal((await info()).status, 'ended')
   assert.equal((await info()).members.length, 0)
   assert.equal(events.filter((e) => e.data.reason === 'host_timeout').length, 1)
   assert.equal(await db.roomMember.count({ where: { appId, activeUserKey: { not: null } } }), 0)
   base = '/api/v2/rooms'
-  assert.equal((await call(0, 'GET', '?status=active')).meta.showPractice, true)
+  assert.deepEqual((await call(0, 'GET', livePath)).data, [])
   const closing = (await call(0, 'POST', '', { name: 'Account deletion' }, 201)).data
   base += '/' + closing.id
   await join(1)

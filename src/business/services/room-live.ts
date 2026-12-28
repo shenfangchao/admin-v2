@@ -19,8 +19,7 @@ export function presenceUntil(host: boolean) {
 export async function roomOptions(db: Tx, appId: string) {
   const row = await db.appSetting.findUnique({ where: { appId_key: { appId, key: 'room_runtime' } } })
   const value = jsonObject(row?.value)
-  const practice = value.practice === 'always' || value.practice === 'empty' ? value.practice : 'off'
-  return { practice, rtcEnabled: value.rtcEnabled === true, version: row?.updatedAt.toISOString() ?? 'new' }
+  return { rtcEnabled: value.rtcEnabled === true, version: row?.updatedAt.toISOString() ?? 'new' }
 }
 
 export async function closeRoom(tx: Tx, room: Room, now: Date) {
@@ -105,9 +104,9 @@ export async function expireRoomMembers(now = new Date()) {
       const left = await tx.roomMember.updateMany({
         where,
         data: {
+          // 仅超时清理保留原到期时间，恢复时与加入时间、离开时间一同校验。
           leftAt: now,
           activeUserKey: null,
-          presenceUntil: null,
           seatNumber: null,
           requestedSeatNumber: null,
           handRaisedAt: null,
@@ -151,9 +150,10 @@ export function installRoomPresence(app: FastifyInstance) {
   })
 }
 
-export async function roomSession(appId: string, roomId: string, userId: string, issueToken: boolean) {
+export async function roomSession(appId: string, roomId: string, userId: string, issueToken: boolean, listenOnly = false) {
   return prisma.$transaction(async (tx) => {
     const room = await lockLiveRoom(tx, appId, roomId)
+    if (listenOnly && room.isPaid) forbidden('游客仅可收听免费房间')
     if (!room.micLimit || !room.activeHostKey) badRequest('实时语聊房未开启')
     const member = await tx.roomMember.findFirst({ where: { appId, roomId, userId, leftAt: null } })
     if (!member) notFound('请先加入房间')
@@ -176,6 +176,7 @@ export async function roomSession(appId: string, roomId: string, userId: string,
     const credentials = rtcCredentials()
     if (!credentials.ready) throw new AppError(503, 'RTC_NOT_READY', '声网凭证未配置')
     const canPublish =
+      !listenOnly &&
       !member.muted &&
       member.seatNumber !== null &&
       (member.role === 'speaker' || (member.role === 'host' && room.hostId === userId))

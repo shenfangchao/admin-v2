@@ -1,3 +1,4 @@
+import { guestCatalog, configuredGuestPermissions } from './guest-permissions.js'
 import { signupConfig, type Tx, type Body } from './accounts.js'
 import { FormError } from './catalog.js'
 import { saveSettingFields } from './settings-fields.js'
@@ -19,7 +20,10 @@ export function moduleOptions(rows: { key: string; value: unknown }[]) {
   const places = read('place_options')
   return {
     voiceIntro: profile.voiceIntro !== false,
+    voiceTag: profile.voiceTag === true,
     recordings: profile.recordings !== false,
+    guestPermissions: configuredGuestPermissions(profile),
+    guestPreview: profile.guestPreview === true,
     guestFavorites: profile.guestFavorites === true,
     guestRecommendations: profile.guestRecommendations === true,
     guestTicket: profile.guestTicket === true,
@@ -43,7 +47,13 @@ export async function optionForm(tx: Tx, appId: string, module: string) {
     where: { appId, type: 'avatar_frame', active: true, deletedAt: null },
     select: { id: true, name: true, code: true }, orderBy: { name: 'asc' },
   }) : []
-  return { version: row?.updatedAt.toISOString() ?? 'new', options: moduleOptions(row ? [row] : []),
+  const active = module === 'profile'
+    ? await tx.appFeature.findMany({ where: { appId, enabled: true }, select: { key: true } }) : []
+  const permissions = guestCatalog.map(item => ({
+    ...item, available: item.modules.every(key => active.some(feature => feature.key === key)),
+    dependencies: item.requires?.map(key => guestCatalog.find(entry => entry.key === key)!.label).join('、'),
+  }))
+  return { permissions, version: row?.updatedAt.toISOString() ?? 'new', options: moduleOptions(row ? [row] : []),
     products, rewards, ratings, values: row?.value ?? {} }
 }
 
@@ -73,8 +83,25 @@ export async function saveOptions(tx: Tx, appId: string, module: string, body: B
     if (body.voiceIntro !== 'on' && (await signupConfig(tx, appId)).steps.includes('voiceIntroId'))
       throw new FormError(422, '请先取消注册必填语音介绍')
     fields = { voiceIntro: body.voiceIntro === 'on', recordings: body.recordings === 'on',
+      voiceTag: body.voiceTag === 'on',
+      guestPreview: body.guestPreview === 'on',
       guestFavorites: body.guestFavorites === 'on', guestRecommendations: body.guestRecommendations === 'on',
       guestTicket: body.guestTicket === 'on' }
+    if (body.guestPermissionForm === '1') {
+      const items = body.guestPermissions ?? []
+      const input = Array.isArray(items) ? items : [items]
+      const selected = configuredGuestPermissions({ guestPermissions: input })
+      if (selected.length !== input.length) throw new FormError(422, '未知或重复的游客权限')
+      const form = await optionForm(tx, appId, module)
+      for (const item of form!.permissions) {
+        if (!selected.includes(item.key)) continue
+        if (!item.available && !form!.options.guestPermissions.includes(item.key))
+          throw new FormError(422, '请先启用对应模块：' + item.label)
+        if (item.requires?.some(key => !selected.includes(key)))
+          throw new FormError(422, item.label + '需要同时勾选：' + item.dependencies)
+      }
+      fields.guestPermissions = selected
+    }
   } else if (module === 'places') {
     fields.ratings = ratings.filter(r => body[r] === 'on')
   } else {

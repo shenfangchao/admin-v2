@@ -8,6 +8,13 @@ import { badRequest, forbidden } from '../lib/errors.js'
 import { prisma } from '../lib/prisma.js'
 import { publicUser } from '../lib/dto.js'
 
+export function profileVoiceTag(attributes: Prisma.JsonValue | undefined, tags: ReadonlySet<unknown>) {
+  if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) return null
+  const values = attributes.interests
+  if (!Array.isArray(values)) return null
+  return values.find(value => typeof value === 'string' && tags.has(value)) ?? null
+}
+
 export function userDiscoveryFilters(
   query: Record<string, string | undefined>,
   now = new Date(),
@@ -105,6 +112,14 @@ function ageFromBirthday(date: Date | null) {
   return age
 }
 
+export function includeVoices(query: Record<string, string | undefined>) {
+  if (query.includeVoices !== undefined && !['true', 'false'].includes(query.includeVoices))
+    badRequest('includeVoices 只允许 true 或 false')
+  if (query.includeVoices === 'true' && query.withVoice === 'true')
+    badRequest('includeVoices 与 withVoice 不能同时开启')
+  return query.includeVoices === 'true'
+}
+
 export async function usersWithVoice(
   request: FastifyRequest<{ Querystring: Record<string, string | undefined> }>,
   friendsOnly = false,
@@ -112,7 +127,9 @@ export async function usersWithVoice(
   const { query, tenant } = request
   const appId = tenant.id
   const viewerId = request.currentUser!.id
-  if (!tenant.features.includes('media') || !tenant.features.includes('profile'))
+  const both = query.includeVoices === 'true'
+  const mediaEnabled = tenant.features.includes('media')
+  if ((!mediaEnabled && !both) || !tenant.features.includes('profile'))
     forbidden('用户资料或媒体功能未开启')
   if (query.favoritesOnly !== undefined && !['true', 'false'].includes(query.favoritesOnly))
     badRequest('favoritesOnly 只允许 true 或 false')
@@ -134,7 +151,7 @@ export async function usersWithVoice(
     filters.push({ OR: [{ displayName: { contains: term } }, { username: { contains: term } }] })
   }
   // 好友与收藏属于用户关系，即使没有录音也保留该用户。
-  if (!friendsOnly && query.favoritesOnly !== 'true') {
+  if (!friendsOnly && query.favoritesOnly !== 'true' && (!request.guestPreview || tenant.options.guestPermissions.includes('voices.play'))) {
     const sources: Prisma.UserWhereInput[] = []
     if (tenant.options.recordings) sources.push(hasRecording)
     if (tenant.options.voiceIntro && (q || !tenant.options.recordings)) sources.push({ voiceIntro: audio })
@@ -150,6 +167,10 @@ export async function usersWithVoice(
     userBlockByBlockedId: { none: { appId, blockerId: viewerId } },
     AND: filters,
   }
+  const signup = tenant.options.voiceTag
+    ? await prisma.signupConfig.findUnique({ where: { appId }, select: { tags: true } })
+    : null
+  const tags = new Set(Array.isArray(signup?.tags) ? signup.tags : [])
   const [users, total] = await prisma.$transaction([
     prisma.user.findMany({
       where,
@@ -162,17 +183,22 @@ export async function usersWithVoice(
         username: true,
         avatarId: true,
         avatarUrl: true,
+        attributes: tenant.options.voiceTag,
         interactionsReceived: { where: favorite, select: { id: true } },
       },
     }),
     prisma.user.count({ where }),
   ])
   const ids = users.map((user) => user.id)
-  const [previews, frames] = await Promise.all([voicePreviews(appId, ids, tenant.options), equippedAvatarFrames(appId, ids)])
+  const [previews, frames] = await Promise.all([
+    voicePreviews(appId, mediaEnabled ? ids : [], tenant.options, both ? 'both' : 'preview'),
+    equippedAvatarFrames(appId, ids),
+  ])
   return {
-    data: users.map(({ interactionsReceived, ...user }) => ({
+    data: users.map(({ interactionsReceived, attributes, ...user }) => ({
       ...user,
-      ...previews.get(user.id),
+      ...(tenant.options.voiceTag ? { voiceTag: profileVoiceTag(attributes, tags) } : {}),
+      ...(previews.get(user.id) ?? { selectedRecording: null, voiceIntro: null }),
       avatarFrame: frames.get(user.id) ?? null,
       viewerState: { favorited: interactionsReceived.length > 0 },
     })),
@@ -181,7 +207,12 @@ export async function usersWithVoice(
 }
 
 // 只读取已获准展示的用户，按页批量取当前录音和个人介绍。
-export async function voicePreviews(appId: string, userIds: string[], options: { recordings: boolean; voiceIntro: boolean }) {
+export async function voicePreviews(
+  appId: string,
+  userIds: string[],
+  options: { recordings: boolean; voiceIntro: boolean },
+  mode: 'preview' | 'both' = 'preview',
+) {
   type Audio = Prisma.MediaGetPayload<{ select: typeof audioFields }>
   const previews = new Map<string, { selectedRecording: Audio | null; voiceIntro: Audio | null }>()
   if (!userIds.length) return previews
@@ -205,8 +236,10 @@ export async function voicePreviews(appId: string, userIds: string[], options: {
     const preview = previews.get(ownerId)!
     if (options.recordings && recording?.selected && recording.userId === ownerId) {
       preview.selectedRecording = audio
-      preview.voiceIntro = null
-    } else if (options.voiceIntro && !preview.selectedRecording && voiceIntros.some((user) => user.id === ownerId)) {
+      if (mode === 'preview') preview.voiceIntro = null
+    }
+    // 同一文件也可能同时被个人介绍和选中录音引用。
+    if (options.voiceIntro && (mode === 'both' || !preview.selectedRecording) && voiceIntros.some(user => user.id === ownerId)) {
       preview.voiceIntro = audio
     }
   }

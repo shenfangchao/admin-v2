@@ -87,6 +87,29 @@ export default async function shopRoutes(app: FastifyInstance) {
     }
   })
 
+  app.get<{ Params: { requestId: string } }>(
+    '/orders/:requestId',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['requestId'],
+          properties: { requestId: { type: 'string', pattern: '^[a-zA-Z0-9_-]{8,64}$' } },
+        },
+      },
+    },
+    async (request) => {
+      const appId = request.appContext.id
+      const userId = request.currentUser!.id
+      const { requestId } = request.params
+      const order = await prisma.shopOrder.findUnique({
+        where: { appId_userId_requestId: { appId, userId, requestId } },
+        select: { productId: true, requestId: true, createdAt: true },
+      })
+      return { data: order ? { found: true, ...order } : { found: false }, meta: {} }
+    },
+  )
+
   app.post<{
     Body: {
       productId: string

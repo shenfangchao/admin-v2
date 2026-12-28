@@ -1,3 +1,4 @@
+import { guestCatalog } from './guest-permissions.js'
 import { readOptions } from './module-options.js'
 import { voiceCategories } from './profile-voice.js'
 import { lockActiveUsers } from './business/services/social-common.js'
@@ -127,12 +128,17 @@ export async function readMedia(
   ownerId: string | null,
   range: string | undefined,
   reply: FastifyReply,
+  guestPermissions?: string[],
 ) {
+  const guestPreview = guestPermissions !== undefined
   const where: Prisma.MediaWhereInput = { appId, id }
   if (ownerId) {
-    const allowed: Prisma.MediaWhereInput[] = [{ ownerId }, { shared: true }]
+    const allowed: Prisma.MediaWhereInput[] = guestPreview
+      ? [{ shared: true, mime: { startsWith: 'image/' }, status: 'active', deletedAt: null }]
+      : [{ ownerId }, { shared: true }]
     const enabled = await db.appFeature.findMany({ where: { appId, enabled: true } })
-    const features = enabled.map((row) => row.key)
+    const guestMedia = guestCatalog.filter(item => guestPermissions?.includes(item.key)).flatMap(item => item.media ?? [])
+    const features = enabled.map((row) => row.key).filter(key => !guestPreview || guestMedia.includes(key))
     const voiceScope = ruleFor('profile', enabled.find((row) => row.key === 'profile')?.config)
     if (features.includes('profile')) allowed.push({ avatars: { some: { appId, status: 'active' } } })
     if (
@@ -233,7 +239,7 @@ export async function readMedia(
           status: 'active',
           deletedAt: null,
         })
-      allowed.push({
+      if (!guestPreview) allowed.push({
         roomByAudioMediaId: { some: { appId, status: 'active', deletedAt: null, isPaid: false } },
       })
     }
@@ -275,7 +281,7 @@ export async function readMedia(
     },
   })
   if (!file) throw new FormError(404, '媒体不存在')
-  if (ownerId && file.ownerId !== ownerId && voiceCategories.includes(file.category)) {
+  if (!guestPreview && ownerId && file.ownerId !== ownerId && voiceCategories.includes(file.category)) {
     const viewer = await onboardingStatus(db, { appId, id: ownerId })
     if (viewer.onboardingRequired) throw new FormError(403, '请先完成注册引导')
   }

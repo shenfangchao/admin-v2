@@ -445,7 +445,7 @@ export async function addRelated(tx: Tx, appId: string, key: string, body: Body)
       })
       await tx.roomMember.updateMany({
         where: { appId, leftAt: null, OR: crossRoomMembershipFilters(parentId, userId, rooms) },
-        data: { leftAt: new Date(), activeUserKey: null, seatNumber: null, requestedSeatNumber: null, handRaisedAt: null },
+        data: { leftAt: new Date(), activeUserKey: null, presenceUntil: null, seatNumber: null, requestedSeatNumber: null, handRaisedAt: null },
       })
       return tx.userBlock.create({ data: { appId, blockerId: parentId, blockedId: userId } })
     }

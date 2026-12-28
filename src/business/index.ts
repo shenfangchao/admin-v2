@@ -35,13 +35,13 @@ export async function business(app: FastifyInstance, db: PrismaClient) {
     if (!tenant.features.includes('profile')) throw new FormError(403, '用户资料未开启')
     const cfg = await signupConfig(db, tenant.id)
     const userId = req.login!.userId
-    if (cfg.enforceOnboarding && (cfg.steps.length || cfg.minInterests)) {
+    if (!req.guestPreview && cfg.enforceOnboarding && (cfg.steps.length || cfg.minInterests)) {
       const profile = await db.signupProfile.findUnique({
         where: { appId_userId: { appId: tenant.id, userId } }, select: { completedAt: true },
       })
       if (!profile?.completedAt) throw new FormError(403, '请先完成注册引导')
     }
-    if (cfg.guestReadOnly && !['GET', 'HEAD'].includes(req.method)) {
+    if (!req.guestPreview && cfg.guestReadOnly && !['GET', 'HEAD'].includes(req.method)) {
       const guest = await db.identity.findUnique({
         where: { appId_userId_provider: { appId: tenant.id, userId, provider: 'guest' } },
         select: { userId: true },
@@ -54,7 +54,7 @@ export async function business(app: FastifyInstance, db: PrismaClient) {
             ['/api/v2/users/:id/favorite', '/api/v2/social/:id/favorite'].includes(route!)) ||
           (guestTicket && req.method === 'POST' && route === '/api/v2/realtime/ticket') ||
           (guestRecommendations && req.method === 'POST' && route === '/api/v2/places/recommendations')
-        if (!allowed) throw new FormError(403, '请先绑定邮箱')
+        if (!allowed) throw new FormError(403, '请先绑定邮箱', 'GUEST_BIND_REQUIRED')
       }
     }
     req.appContext = { ...tenant, appid: tenant.publicId, defaultLocale: tenant.locale }
@@ -134,6 +134,16 @@ async function checkAccess(req: FastifyRequest, db: PrismaClient) {
   const data = (req.body ?? {}) as Record<string, unknown>
   const params = req.params as Record<string, string>
   const userId = req.login!.userId
+  if (req.guestPreview && base === 'conversations') {
+    if (params.id) {
+      const direct = await db.conversation.findFirst({
+        where: { appId, id: params.id, type: 'direct', deletedAt: null }, select: { id: true },
+      })
+      if (!direct) throw new FormError(403, '仅允许好友私信')
+    }
+    if (post && route.endsWith('/messages') && !['text', 'sticker'].includes(String(data.type ?? 'text')))
+      throw new FormError(403, '仅允许文字和表情')
+  }
   if (base === 'pool-master' || base === 'mine-party') requireFeature('rooms')
   if (base === 'business-fees') requireFeature(params.type === 'create_group' ? 'groups' : 'places')
   if (data.isPaid === true || (data.expectedPrice && Number(data.expectedPrice) > 0)) requireFeature('wallet')

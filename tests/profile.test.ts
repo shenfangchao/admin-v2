@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { subscribe, type Change } from '../src/business/services/realtime-events.js'
 import { wav } from './audio-fixture.js'
 import { PrismaClient } from '@prisma/client'
 import { settings } from '../src/config.js'
@@ -64,7 +65,7 @@ test('个人主页、好友与收藏状态、头像框有效期、语音发布�
       headers: { ...headers, ...(access ? { authorization: 'Bearer ' + access } : {}) },
     })
     assert.equal(res.statusCode, expected, method + ' ' + path + ' ' + (res.json().error?.message ?? ''))
-    return res.json().data
+    return expected >= 400 ? res.json().error : res.json().data
   }
   async function register(email: string) {
     const result = await api('', 'auth/register', 'POST', { email, password: token() }, 201)
@@ -110,7 +111,9 @@ test('个人主页、好友与收藏状态、头像框有效期、语音发布�
     username: 'Jamie',
     voiceIntroId: first.id,
   })
-  await api(b.access, 'users/me', 'PATCH', { username: 'jamie' }, 409)
+  const conflict = await api(b.access, 'users/me', 'PATCH', { username: 'jamie' }, 409)
+  assert.equal(conflict.code, 'CONFLICT')
+  assert.equal(conflict.reason, 'USERNAME_TAKEN')
   await api(b.access, voice, 'PUT', { voiceIntroId: first.id }, 422)
   const me = await api(a.access, 'users/me')
   assert.equal(me.voiceIntro.id, first.id)
@@ -150,6 +153,17 @@ test('个人主页、好友与收藏状态、头像框有效期、语音发布�
   await db.inventoryItem.update({ where: { id: item.id }, data: { expiresAt: new Date(0) } })
   assert.equal((await api(b.access, home)).avatarFrame, null)
   await api(b.access, 'conversations', 'POST', { userId: a.id }, 403)
+  const favorites: Change[] = []
+  t.after(subscribe(event => {
+    if (event.appId === appId && event.type === 'user.favorite.updated') favorites.push(event)
+  }))
+  await api(b.access, home + '/favorite', 'PUT', {})
+  await api(b.access, home + '/favorite', 'PUT', {})
+  await api(b.access, home + '/favorite', 'DELETE')
+  assert.deepEqual(favorites.map(event => event.users), [[b.id], [b.id]])
+  assert.deepEqual(favorites.map(event => event.data), [
+    { targetId: a.id, favorited: true }, { targetId: a.id, favorited: false },
+  ])
   await api(b.access, home + '/favorite', 'PUT', {})
   const request = await api(b.access, home + '/requests', 'POST', { message: 'Hi' }, 201)
   const sent = (await api(b.access, home)).viewerState

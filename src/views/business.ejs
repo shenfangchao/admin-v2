@@ -1,14 +1,7 @@
 <% if (key === 'rooms' && manager) { %>
-<details><summary>实时语音与练习房</summary>
+<details><summary>实时语音</summary>
 <form method="post"><%- include('fields') %>
 <input type="hidden" name="runtimeVersion" value="<%= roomRuntime.version %>">
-<label>练习房入口
-<select name="practice">
-<% for (const [value, label] of Object.entries({empty:'仅没有可加入的真人房时显示',always:'始终显示',off:'关闭入口'})) { %>
-<option value="<%= value %>" <%= roomRuntime.practice===value?'selected':'' %>><%= label %></option>
-<% } %>
-</select></label>
-<p>适用于所有用户。客户端刷新房间列表后生效，已开始的练习可继续。练习房须标明模拟成员和预录语音。</p>
 <label><input type="checkbox" name="rtcEnabled" <%= roomRuntime.rtcEnabled?'checked':'' %>>开启真实语音凭证签发</label>
 <p>共享声网凭证<%= rtcReady?'已配置':'未配置' %>。关闭签发会影响在房用户续期。</p>
 <% if (!roomRuntime.rtcEnabled) { %>

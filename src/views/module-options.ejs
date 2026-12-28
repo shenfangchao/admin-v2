@@ -12,7 +12,15 @@
     <h3>语音功能</h3>
     <label><input type="checkbox" name="voiceIntro" <%= o.voiceIntro?'checked':'' %>>语音介绍</label>
     <label><input type="checkbox" name="recordings" <%= o.recordings?'checked':'' %>>个人录音</label>
-    <h3>只读游客额外权限</h3>
+    <label><input type="checkbox" name="voiceTag" <%= o.voiceTag?'checked':'' %>>声音列表展示首个有效注册标签</label>
+    <h3 id="guest-permissions">只读游客浏览</h3>
+    <label><input type="checkbox" name="guestPreview" <%= o.guestPreview?'checked':'' %>>允许只读游客确认年龄和协议后跳过个人资料</label>
+    <input type="hidden" name="guestPermissionForm" value="1">
+    <p>请在注册与引导中启用游客登录，并将游客业务权限设为只读。启用后仅开放勾选的业务。账号、协议和举报反馈保持可用。未启用的模块不会生效。</p>
+    <% for (const item of optionForm.permissions) { const checked=o.guestPermissions.includes(item.key) %>
+      <label><input type="checkbox" name="guestPermissions" value="<%= item.key %>" <%= checked?'checked':'' %> <%= !item.available && !checked?'disabled':'' %>><%= item.label %><%= item.dependencies?'（需要'+item.dependencies+'）':'' %><%= item.available?'':' · 模块未启用' %></label>
+    <% } %>
+    <h3>旧版只读游客额外权限（关闭游客浏览时生效）</h3>
     <% for(const [name,label] of Object.entries({guestFavorites:'收藏及取消收藏用户',guestRecommendations:'查询地点推荐',guestTicket:'申请实时连接票据'})){ %>
       <label><input type="checkbox" name="<%= name %>" <%= o[name]?'checked':'' %>><%= label %></label>
     <% } %>

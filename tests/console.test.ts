@@ -51,6 +51,35 @@ test('跨应用配置、菜单、并发发布及授权即时生效', async (t) =
     const res = await operator.get('/admin/' + name)
     assert.equal(res.statusCode, 200, name)
   }
+  await t.test('按应用勾选游客能力，拒绝未知权限，允许清空', async () => {
+    const path = '/admin/modules/profile'
+    const page = await operator.get(path)
+    assert.match(page.body, /value="places.list"/)
+    const form = { ...current, action: 'options', optionVersion: 'new', guestPreview: 'on',
+      guestPermissionForm: '1', recordings: 'on', voiceIntro: 'on' }
+    for (const key of ['future.publish', 'rooms.join', 'users.favorite']) {
+      assert.equal((await operator.post(path, { ...form, guestPermissions: key })).statusCode, 422)
+    }
+    const guestPermissions = ['places.list', 'places.detail']
+    assert.equal((await operator.post(path, { ...form, guestPermissions })).statusCode, 303)
+    assert.deepEqual((await client()).json().data.options.guestPermissions, guestPermissions)
+    const reload = await operator.get(path)
+    assert.match(reload.body, /value="places.list" checked/)
+    const optionVersion = reload.body.match(/name="optionVersion" value="([^"]+)"/)![1]
+    assert.equal((await operator.post(path, { ...form, optionVersion })).statusCode, 303)
+    assert.deepEqual((await client()).json().data.options.guestPermissions, [])
+  })
+  await t.test('语聊房管理仅保留实时语音配置', async () => {
+    const where = { appId_key: { appId, key: 'rooms' } }
+    await db.appFeature.update({ where, data: { enabled: true } })
+    const page = '/admin/manage/rooms'
+    const form = await operator.get(page)
+    assert.equal(form.statusCode, 200)
+    assert.match(form.body, /name="rtcEnabled"/)
+    assert.doesNotMatch(form.body, /practiceVersion|练习房/)
+    assert.equal(await db.appSetting.count({ where: { appId, key: 'room_runtime' } }), 0)
+    await db.appFeature.update({ where, data: { enabled: false } })
+  })
   // 目标记录和唯一隐藏状态都在第三页，筛选后应能直接命中。
   await db.discoverItem.createMany({
     data: Array.from({ length: 25 }, (_, i) => ({

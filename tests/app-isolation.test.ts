@@ -4,8 +4,26 @@ import { PrismaClient } from '@prisma/client'
 import { buildApp } from '../src/app.js'
 import { digest, token } from '../src/auth.js'
 import { settings } from '../src/config.js'
+import { guestCatalog, guestRouteAllowed, effectiveGuestPermissions } from '../src/guest-permissions.js'
 import { checkDependencies } from '../src/catalog.js'
 import { businessChange } from '../src/business/management.js'
+
+test('游客权限编号和路由不得重复，未登记的功能默认关闭', () => {
+  const keys = guestCatalog.map(item => item.key)
+  assert.equal(new Set(keys).size, keys.length)
+  const routes = guestCatalog.flatMap(item => item.routes)
+  assert.equal(new Set(routes).size, routes.length)
+  for (const item of guestCatalog) {
+    for (const dependency of item.requires ?? []) assert.ok(keys.includes(dependency))
+    for (const route of item.routes) {
+      assert.equal(guestRouteAllowed([], route), false)
+      assert.equal(guestRouteAllowed([item.key], route), true)
+    }
+  }
+  assert.deepEqual(effectiveGuestPermissions(['rooms.join'], ['rooms']), [])
+  assert.equal(guestRouteAllowed(keys, 'POST /future/publish'), false)
+  assert.equal(guestRouteAllowed(keys, 'POST /rooms/:id/mic'), false)
+})
 
 test('新增依赖不追溯旧组合，已满足的依赖不能移除', () => {
   checkDependencies(['calls'], ['calls'])
@@ -60,6 +78,80 @@ test('多应用配置、资料范围、功能启停及旧数据兼容', async (t
   const a = await tenant({ ...common, media: 'all', rooms: 'user', shop: 'on' })
   const b = await tenant({ ...common, media: 'image', places: 'all', groups: 'invite', calls: 'friends' })
   const baseline = (await b.get('bootstrap')).data
+  await t.test('游客浏览按应用隔离，绑定后恢复完整注册校验', async () => {
+    const preview = await tenant({ ...common, media: 'all', rooms: 'user', policy: 'on' })
+    const legacy = await tenant({ ...common, media: 'all', rooms: 'user' })
+    for (const tenant of [preview, legacy]) {
+      await db.signupConfig.create({ data: {
+        appId: tenant.appId, registration: true, email: true, guestLogin: true, guestReadOnly: true,
+        revision: 1, enforceOnboarding: true, steps: ['ageConfirmed', 'username'], tags: [], minInterests: 0,
+      } })
+    }
+    await db.appSetting.create({ data: {
+      appId: preview.appId, key: 'profile_options', value: { guestPreview: true },
+    } })
+    async function guest(tenant: typeof preview) {
+      const response = await server.inject({ method: 'POST', url: '/api/v2/auth/guest', headers: tenant.headers, payload: {} })
+      assert.equal(response.statusCode, 201)
+      return response.json().data
+    }
+    const old = await guest(legacy)
+    await legacy.get('users?withVoice=true', 403, old.accessToken)
+    const result = await guest(preview)
+    assert.match(result.user.username, /^guest_[a-z0-9]+$/)
+    const access = result.accessToken
+    const headers = { ...preview.headers, authorization: 'Bearer ' + access }
+    async function post(route: string, payload: Record<string, unknown>, status = 200) {
+      const response = await server.inject({ method: 'POST', url: '/api/v2/' + route, headers, payload })
+      assert.equal(response.statusCode, status, route + ' ' + response.statusCode)
+    }
+    await preview.get('users?withVoice=true', 403, access)
+    await post('onboarding/draft', { revision: 0, username: 'guest' }, 403)
+    await post('onboarding/draft', { revision: 0, ageConfirmed: true })
+    assert.equal((await preview.get('users/me', 200, access)).data.guestPreview, true)
+    await db.legalDocument.create({ data: {
+      appId: preview.appId, locale: 'en', revision: 1, userAgreement: 'Terms', privacyPolicy: 'Privacy',
+    } })
+    await preview.get('users?withVoice=true', 403, access)
+    assert.equal((await preview.get('legal-documents?locale=ja', 200, access)).data.locale, 'en')
+    await post('legal-documents/accept', { locale: 'en', revision: 1 })
+    await preview.get('users?withVoice=true', 200, access)
+    await preview.get('users/' + preview.peer, 200, access)
+    await preview.get('rooms?status=active&includePractice=true', 200, access)
+    await preview.get('users/me/friends', 403, access)
+    await preview.get('recordings', 403, access)
+    await preview.get('users?withVoice=true', 403)
+    await post('onboarding/complete', { revision: 1, username: 'done' }, 403)
+    await post('rooms', {}, 403)
+    const configure = async (guestPermissions: string[]) => {
+      await db.appSetting.update({ where: { appId_key: { appId: preview.appId, key: 'profile_options' } },
+        data: { value: { guestPreview: true, guestPermissions } } })
+      return (await preview.get('bootstrap')).data.options.guestPermissions
+    }
+    const favorite = () => server.inject({ method: 'PUT', url: '/api/v2/users/' + preview.peer + '/favorite', headers, payload: {} })
+    assert.equal((await favorite()).statusCode, 403)
+    assert.deepEqual(await configure(['users.list', 'users.favorite', 'future.write', 'rooms.join', 'posts.list']),
+      ['users.list', 'users.favorite'])
+    await preview.get('users?withVoice=true', 200, access)
+    await preview.get('users/' + preview.peer, 403, access)
+    await preview.get('rooms?status=active', 403, access)
+    assert.equal((await favorite()).statusCode, 200)
+    await preview.get('users/me/friends', 403, access)
+    await preview.feature('social', 'request', false)
+    assert.deepEqual((await preview.get('bootstrap')).data.options.guestPermissions, [])
+    await preview.feature('social', 'request')
+    assert.deepEqual(await configure([]), [])
+    await preview.get('users?withVoice=true', 403, access)
+    assert.equal((await favorite()).statusCode, 403)
+    await post('auth/bind-email', { email: 'upgrade@example.test', password: token() })
+    const me = (await preview.get('users/me', 200, access)).data
+    assert.equal(me.isGuest, false)
+    assert.deepEqual(me.pendingSteps, ['username'])
+    await preview.get('users?withVoice=true', 403, access)
+    await post('onboarding/complete', { revision: 1, username: 'upgraded' })
+    await preview.get('users?withVoice=true', 200, access)
+    await legacy.get('users?withVoice=true', 403, old.accessToken)
+  })
   await t.test('历史公开清单按当前分享范围读取，恢复后保留原记录', async () => {
     const list = await db.placeList.create({ data: {
       appId: b.appId, ownerId: b.peer, title: 'Sample', visibility: 'public',
@@ -112,10 +204,13 @@ test('多应用配置、资料范围、功能启停及旧数据兼容', async (t
   await a.get('groups', 403)
   await b.get('recordings')
   await b.get('shop/products', 403)
+  await b.get('shop/orders/lookup-123', 403)
+  await a.get('shop/orders/lookup-123', 401, b.accessToken)
+  assert.deepEqual((await a.get('shop/orders/lookup-123')).data, { found: false })
   await b.get('rooms', 403)
   await b.get('users/' + a.peer, 404)
   await b.get('users/me', 401, a.accessToken)
-  assert.equal((await a.get('rooms')).meta.showPractice, false)
+  assert.equal((await a.get('rooms')).meta.showPractice, undefined)
   assert.equal((await b.get('places')).data.list.length, 0)
 
   async function verifyDirectory(app: typeof a, visible: boolean) {
@@ -172,15 +267,15 @@ test('多应用配置、资料范围、功能启停及旧数据兼容', async (t
   })
 
   const where = { appId_key: { appId: a.appId, key: 'room_runtime' } }
-  await db.appSetting.create({ data: { ...where.appId_key, updatedAt: new Date(1000), value: { future: { mode: 'keep' }, practice: 'off' } } })
+  await db.appSetting.create({ data: { ...where.appId_key, updatedAt: new Date(1000), value: { future: { mode: 'keep' } } } })
   const old = await db.appSetting.findUniqueOrThrow({ where })
   const save = () => db.$transaction(tx => businessChange(tx, a.appId, 'rooms', 'roomRuntime', {
-    practice: 'always', runtimeVersion: old.updatedAt.toISOString(),
+    runtimeVersion: old.updatedAt.toISOString(),
   }))
   await save()
-  assert.equal((await a.get('rooms')).meta.showPractice, true)
+  assert.equal((await a.get('rooms')).meta.showPractice, undefined)
   assert.deepEqual((await db.appSetting.findUniqueOrThrow({ where })).value,
-    { future: { mode: 'keep' }, practice: 'always', rtcEnabled: false })
+    { future: { mode: 'keep' }, rtcEnabled: false })
   await assert.rejects(save, /配置已修改|配置已变化/)
   assert.deepEqual((await b.get('bootstrap')).data, baseline)
   assert.equal(await db.appSetting.count({ where: { appId: b.appId } }), 0)

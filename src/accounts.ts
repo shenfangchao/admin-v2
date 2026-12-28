@@ -345,7 +345,7 @@ export async function saveDraft(tx: Tx, user: User, body: Body, complete: boolea
         where: { appId_username: { appId, username } },
         select: { id: true },
       })
-      if (owner && owner.id !== userId) throw new FormError(409, '用户名已被使用')
+      if (owner && owner.id !== userId) throw new FormError(409, '用户名已被使用', 'USERNAME_TAKEN')
     } else delete draft.username
   }
   if (!introEnabled && body.voiceIntroId) throw new FormError(403, '语音介绍未开启')

@@ -7,6 +7,8 @@
 3. 以 http://127.0.0.1:3200/api/v2 为前缀。下表所有请求都带应用凭证。标注用户的接口另带 Authorization 头，值为 Bearer 加空格和 accessToken。后台 Cookie 不能作为用户凭证。除文件外，提交 JSON，成功读取 data，失败读取 error.code、error.message，保留 meta.requestId 供排查。
 4. GET /bootstrap 返回启用功能及规则。启用 profile 时另有 loginMethods、registration 和可选登录用户摘要。用户私有接口均依赖 profile，只有下发的登录方式可以用于接入。凭证失效时不要向登录接口继续发送旧 Authorization。
 
+接口错误保留原 HTTP 状态与 error.code。可按 error.reason 细分用户名冲突（USERNAME_TAKEN）、只读游客绑定（GUEST_BIND_REQUIRED）。房间加入、麦位等接口的 VALIDATION_ERROR 可在 error.details 数组中携带 reason=ROOM_ENDED。客户端优先使用细分原因和错误码翻译，未知错误使用当前语言通用提示。
+
 ## 账号及会话
 
 | 方法和路径 | 约定 |
@@ -21,8 +23,8 @@
 | POST /auth/apple | identityToken、原始 nonce，可选 displayName、deviceId。根据首次登录规则决定是否允许创建账号 |
 | POST /auth/refresh | 仅提交 refreshToken。成功同时轮换访问令牌和刷新令牌，客户端应串行刷新，替换两项后再重试原请求 |
 | POST /auth/logout | 用户。撤销当前设备会话 |
-| GET /users/me | 用户。返回 id、displayName、bio、avatarId、createdAt 和 onboardingCompleted |
-| PATCH /users/me | 用户。可改 displayName、username、bio、avatarId。传 null 清除头像，非空头像必须为本人或本应用共享图片 |
+| GET /users/me | 用户。返回 id、displayName、bio、avatarId、createdAt 和 onboardingCompleted。开启 voiceTag 后额外返回首个有效注册标签，无匹配时为 null |
+| PATCH /users/me | 用户。可改 displayName、username、bio、avatarId。传 null 清除头像，非空头像必须为本人或本应用共享图片。开启 voiceTag 且 minInterests ≤ 1 时可传 voiceTag 单选当前应用注册标签，省略保留原值 |
 | DELETE /users/me | 用户。提交布尔值 confirm=true。删除身份、会话、引导、登录记录、协议确认、本人提交的工单和未共享个人媒体。关联交易的账号保留匿名化主键及账本。重新注册产生新的用户 ID |
 
 邮箱使用 email 和 password。手机使用包含国家区号的 phoneNumber 和 password 或 code。密码 8 至 128 字符。密码注册不验证邮箱或手机号所有权。无论注册、登录还是 Apple 登录，成功都返回 user、accessToken、refreshToken、expiresIn。访问令牌有效 1800 秒，会话从登录起最长 30 天。停用和注销使所有设备会话失效，恢复账号后需重新登录。不要记录密码、验证码、完整令牌或密钥。
@@ -44,7 +46,7 @@ Apple 登录在 .env 中以公开应用 ID 配置允许的 Client ID 数组，�
 | 接口 | 客户端用途 |
 | --- | --- |
 | GET /users/me | 个人中心。返回 username、avatarFrame、voiceIntro，未设置或已失效的展示项为 null |
-| PATCH /users/me | 编辑资料时提交 displayName、username、avatarId、bio。用户名同应用忽略大小写判重，冲突返回 409 |
+| PATCH /users/me | 编辑资料时提交 displayName、username、avatarId、bio。用户名同应用忽略大小写判重，冲突返回 409，error.code 为 CONFLICT，error.reason 为 USERNAME_TAKEN |
 | GET /users/:id | 他人主页。需开启社交，遵循资料可见范围和双向拉黑。返回 username、avatarId、avatarFrame、voiceIntro 和 viewerState |
 | PUT /users/me/voice-intro | 在设置里发布或替换，传 voiceIntroId。可传 previousVoiceIntroId 防止覆盖其他设备的新版本，首次发布可传 null |
 | DELETE /users/me/voice-intro | 从主页移除介绍。可在查询参数传 voiceIntroId 防止误删新版本。已完成的注册引导不会重置 |
@@ -61,18 +63,20 @@ viewerState.mutual 表示好友，favorited 表示本人是否收藏对方，req
 
 ## 首页用户列表与详情
 
-每一项对应一个用户，使用用户 id 进入详情和收藏。第一行显示 displayName（昵称），第二行显示 username。列表不包含标题、标签或个人录音历史。未传 withVoice 时保留原有通用用户列表行为。
+每一项对应一个用户，使用用户 id 进入详情和收藏。第一行显示 displayName（昵称），第二行显示 username。列表不返回个人录音历史。未传 includeVoices 和 withVoice 时保留原有通用用户列表行为。
 
 | 客户端位置 | 方法和路径 | 数据与行为 |
 | --- | --- | --- |
-| For you | GET /users?withVoice=true | 当前有可用选中录音的其他用户。按后台排序，未指定顺序的用户按注册时间倒序 |
-| Friend | GET /users/me/friends?withVoice=true | 只显示双向好友。申请待处理、单向关注和单独收藏均不算好友 |
-| 个人中心 Saved voices | GET /users?withVoice=true&favoritesOnly=true | 仅本人收藏的用户，与首页卡片和个人主页的收藏共用同一关系 |
+| For you | GET /users?includeVoices=true&excludeSelf=true&includeViewerState=true | 按普通用户列表分页，保留没有语音的用户 |
+| Friend | GET /users/me/friends?includeVoices=true | 只显示双向好友。申请待处理、单向关注和单独收藏均不算好友 |
+| 个人中心 Saved voices | GET /users?includeVoices=true&excludeSelf=true&includeViewerState=true&favoritesOnly=true | 仅本人收藏的用户，与首页卡片和个人主页的收藏共用同一关系 |
 | Find a voice | 在以上查询追加 q | 匹配昵称或 username，支持 @ 前缀。搜索时可找到仅发布了个人介绍的用户 |
-| Save、取消收藏 | PUT /users/:id/favorite、DELETE /users/:id/favorite | 收藏用户，更新 viewerState.favorited |
+| Save、取消收藏 | PUT /users/:id/favorite、DELETE /users/:id/favorite | 收藏用户，更新 viewerState.favorited。状态变化后通过 friends 频道仅向本人会话发送 user.favorite.updated，含 targetId、favorited |
 | 点击用户查看个人主页 | GET /users/:id | 复用用户详情，包含个人介绍、当前录音、头像框和关系状态 |
 
-列表需要登录并开启社交、资料和媒体功能，遵循应用隔离、资料可见范围和双向拉黑限制。分页参数 page 和 pageSize 默认分别为 1 和 20。返回 id、displayName、username、avatarId、avatarUrl、viewerState.favorited 和播放数据。优先播放 selectedRecording，没有选中录音时可播放 voiceIntro。好友和收藏列表保留没有语音的用户，此时两个音频字段均为 null。个人主页独立返回两者。播放方式见录音章节。
+includeVoices=true 按页附带独立的 selectedRecording 和 voiceIntro，未发布或无权试听的字段为 null。用户列表同时附带 username、avatarFrame 以及开启时的 voiceTag，q 支持昵称、简介和用户名（可带 @）。Yofie 客户端先播放选中录音，其次播放介绍，两者都没有时只隐藏播放条。该参数默认为 false，不能与 withVoice=true 同时启用。旧版 withVoice=true 仍使用原有筛选和单条试听规则。
+
+语音播放需要开启媒体功能。列表需要登录并开启社交和资料功能，遵循应用隔离、资料可见范围和双向拉黑限制。分页参数 page 和 pageSize 默认分别为 1 和 20。返回 id、displayName、username、avatarId、avatarUrl、viewerState.favorited 和播放数据。优先播放 selectedRecording，没有选中录音时可播放 voiceIntro。好友和收藏列表保留没有语音的用户，此时两个音频字段均为 null。个人主页独立返回两者。播放方式见录音章节。
 
 ## 好友申请与收藏
 
@@ -92,11 +96,11 @@ viewerState.mutual 表示好友，favorited 表示本人是否收藏对方，req
 
 | 客户端入口 | 方法和路径 | 行为 |
 | --- | --- | --- |
-| Messages | GET /conversations?source=direct&includeState=true | members[].user 包含当前头像框 avatarFrame，另返回 lastMessage、unreadCount、lastReadAt |
+| Messages | GET /conversations?source=direct&includeState=true | members[].user 包含当前头像框 avatarFrame，另返回 lastMessage、unreadCount、lastReadAt。可选 conversationId 按会话刷新摘要，仍校验当前应用、成员、隐藏、拉黑和来源，未匹配返回空列表 |
 | 好友主页 Message 或接受好友后进入聊天 | POST /conversations | 提交 userId，创建或复用会话。聊天页头部使用对方成员的 user.avatarFrame |
-| 查看聊天记录 | GET /conversations/:id/messages?recent=true | 默认标记已读。before 加载更早消息，after 增量同步。仅预览可传 markRead=false |
+| 查看聊天记录 | GET /conversations/:id/messages?recent=true&limit=50 | limit 控制条数。向前读取传 before=meta.nextBefore，增量传 after=meta.nextAfterCursor，按 meta.hasMore 续页。before 不推进已读，其他请求默认标记已读，仅预览传 markRead=false |
 | 发送和重试 | POST /conversations/:id/messages | 使用同一 externalId 重试同一条消息。文字传 type=text 和 body，图片先上传 category=message 再传 type=image 和 mediaId，贴纸传 type=sticker 和 stickerId。响应含 sender.avatarFrame |
-| 未读与实时更新 | GET /realtime/unread、POST /realtime/ticket | direct 为私信未读数。收到 message.created 或 unread.updated 后拉取增量消息或刷新未读数 |
+| 未读与实时更新 | GET /realtime/unread、POST /realtime/ticket | direct 为私信未读消息数，应用内消息角标另加待处理好友申请数。message.created 和 message.read 通过 data.conversationId 定向刷新。unread.updated 刷新未读数。推送使用 type 和 targetId，私信目标为会话 ID，好友申请目标为申请 ID，打开前重新核对当前登录用户的列表 |
 
 GET /users/me/friends 和带 withVoice=true 的好友列表同样返回 avatarFrame。字段沿用个人主页格式，含 inventoryItemId、productId、imageUrl、expiresAt、serverTime。未佩戴或已过期返回 null。贴纸图案由客户端根据 stickerId 绘制。
 
@@ -113,7 +117,7 @@ GET /users/me/friends 和带 withVoice=true 的好友列表同样返回 avatarFr
 每个应用在「用户资料 → 注册与引导」单独配置。GET /onboarding/config 还返回下列规则。
 
 - guestLogin 控制是否开放新游客，guestReadOnly 默认仅允许游客调用 GET、HEAD 业务路由，可按应用另行放行下文列出的操作，账号、引导、媒体、协议和反馈仍可使用。游客没有密码，请在退出前引导绑定邮箱。
-- recoveryEnabled 控制邮箱恢复码。enforceOnboarding 开启且有必填项时，尚未完成引导的用户调用业务路由会返回 403。游客共用同一组必填项。已完成用户不追溯。
+- recoveryEnabled 控制邮箱恢复码。enforceOnboarding 开启且有必填项时，尚未完成引导的用户调用业务路由会返回 403。默认游客共用同一组必填项。已完成用户不追溯。
 - steps 增加 ageConfirmed、displayName、username、bio、avatarId、voiceIntroId。未勾选可省略。ageConfirmed 为布尔值，必填时仅接受 true，完成成年声明不代表身份核验。username 不带 @，支持文字、数字、点、短横和下划线，最长 80 字符，按应用忽略大小写判重。草稿不预占用户名。
 - 语音介绍将上传返回的 id 作为 voiceIntroId 提交。时长规则由客户端处理，服务端只按配置判断是否必填并检查音频类型、状态和归属。
 
@@ -167,10 +171,10 @@ GET /users/me 和 GET /users/:id 返回 selectedRecording。播放使用带凭�
 
 | 客户端位置 | 方法和路径 | 行为 |
 | --- | --- | --- |
-| Live rooms | GET /rooms?status=active | 返回房主、封面、主题、micLimit、micCount、listenerCount 及 onlineCount。麦位已满时仍可加入 |
+| Live rooms | GET /rooms?status=active | 使用 page、pageSize 及 meta.totalPages 分页。返回房主、封面、主题、micLimit、micCount、listenerCount 及 onlineCount。麦位已满时仍可加入 |
 | Create a room | POST /rooms | 传 name、topic 和 coverUrl。封面可使用本人上传图片的 publicUrl，房主默认静音 |
 | Join room | PUT /rooms/:id/membership | 普通用户以听众身份加入，重复进入保留已有状态，同一用户只能在一个进行中的房间 |
-| 进房、重连及状态刷新 | GET /rooms/:id | members 含角色、seatNumber、muted、handRaisedAt、requestedSeatNumber。麦上用户和申请人另含 user 和头像框。房主从有 handRaisedAt 的听众中读取申请 |
+| 进房、重连及状态刷新 | GET /rooms/:id | 已登录用户可选 includeRuntime=true，额外返回 runtime（heartbeatSeconds、rtcEnabled、textLimit、reactions、muted）。micLimit 以房间创建时保存值为准。 members 含角色、seatNumber、muted、handRaisedAt、requestedSeatNumber。麦上用户和申请人另含 user 和头像框。房主从有 handRaisedAt 的听众中读取申请 |
 | 点击空位、Request mic | PUT /rooms/:id/hand-raise | 可传 seatNumber，省略则选首个空位。没有空位返回 409 MIC_FULL，指定位置已有人返回 409 SEAT_TAKEN |
 | Cancel request | DELETE /rooms/:id/hand-raise | 撤回本人申请 |
 | Approve | PUT /rooms/:id/members/:userId/speaker | 仅房主。通过后默认静音，同时清理同一位置的其他申请，落选用户可重选 |
@@ -178,7 +182,7 @@ GET /users/me 和 GET /users/:id 返回 selectedRecording。播放使用带凭�
 | Leave mic、Move to audience | DELETE /rooms/:id/members/:userId/speaker | 本人或房主可执行，下麦后仍在房内。房主不能下麦 |
 | 麦克风按钮 | PUT /rooms/:id/mic | 仅麦上成员，传布尔值 muted 更新自己的静音状态 |
 | 聊天、Cheer、表情 | POST /rooms/:id/messages | 传 body 和重试时复用的 externalId。表情可传 attributes.type 为 reaction，动画由客户端处理 |
-| 消息记录 | GET /rooms/:id/messages?recent=true | 限麦房仅在房成员可读。增量拉取使用 after 传回 meta.nextAfterCursor |
+| 消息记录 | GET /rooms/:id/messages?recent=true | 限麦房仅在房成员可读。limit 默认 50，最大 100。向前翻页使用 before=meta.nextBefore，增量使用 after=meta.nextAfterCursor，两者互斥。meta.hasMore 表示该方向还有下一页，返回顺序始终从早到晚 |
 | Leave room | DELETE /rooms/:id/membership | 释放座位，清除申请，重新加入时为听众 |
 | End room | POST /rooms/:id/end | 仅房主，释放成员和全部麦位 |
 
@@ -188,11 +192,11 @@ GET /users/me 和 GET /users/:id 返回 selectedRecording。播放使用带凭�
 
 ## 语聊房实时通信
 
-应用管理员在「语聊房间 → 实时语音与练习房」保存配置。练习入口可选始终显示、仅没有可加入的真人房时显示、关闭入口。GET /rooms 的 meta.showPractice 仅控制练习入口，布尔值独立于搜索条件和分页。客户端进入列表或恢复前台后刷新，已进入练习的不强制退出。练习房只使用客户端模拟成员和预录语音，不创建真人房、申请 RTC 凭证或发送在线心跳。旧的纯本地客户端并未接入该字段。
-
+应用管理员在「语聊房间 → 实时语音」管理 RTC。GET /rooms?status=active&liveOnly=true 仅返回已开播且房主在场、心跳有效的房间。搜索、屏蔽和分页同样生效。没有正在开播的房间时返回空数组。不传 liveOnly 则保留普通列表规则。
 ### 进房、续期与重连
 
 - 使用现有 PUT /rooms/:id/membership 进入或重连。未超时重复进入保留麦位和静音状态。GET /rooms/:id 返回 viewerMember、成员及麦位，房主另有 pendingMicCount。重连后同步详情和消息游标，不依赖上次本地席位。
+- 自动恢复时 PUT /rooms/:id/membership 可提交 resumeJoinedAt，原样传入最近一次 viewerMember.joinedAt。仅适用于同一应用、同一用户、同一次加入的免费限麦房非房主。在线时保持原状态，过期后只恢复为静音听众。超时清理保留原到期时间，主动退出和拉黑清除恢复资格。被移除、加入时间不匹配或无恢复资格时拒绝恢复（409 ROOM_RESUME_DENIED），不得退回到无条件加入。省略该字段仍为原主动加入语义。房主超时 ROOM_HOST_EXPIRED 表示关房，成员超时 ROOM_MEMBER_EXPIRED 仅表示个人在房身份到期。
 - 设有麦位上限的实时房每隔 15 秒 POST /rooms/:id/heartbeat，含缩小后仍在房的场景。普通成员 60 秒未续期释放麦位及申请，房主 120 秒未续期自动结束房间，释放所有成员并发送 room.ended，reason 为 host_timeout。每 5 秒扫描到期记录，进程重启后继续清理。主动结束不等待。旧版未配置麦位的房间不设此期限。
 - 普通成员过期后，重新加入从听众开始。房间已结束时清理悬浮窗，不能复用旧 Token。所有操作都使用客户端已知的 roomId。
 - room.members.updated 的 action 为 joined 或 left 时带 userId，加入时附 displayName 供客户端本地化显示。超时批量清理时 reason 为 member_timeout，重新拉取详情。room.mic.updated 的 action 表示 raise、cancel、approve、reject、release、mute，收到后刷新最新状态。断线重连需重新获取实时票据并补拉。
@@ -211,6 +215,7 @@ POST /rooms/:id/rtc-token 签发及续期，使用当前登录身份，不传角
 沿用 /api/v2/shop 和应用钱包 COIN。Yofie 将 COIN 展示为钻石。后台按行配置规格编号、天数和价格。编号在商品内唯一，可使用 1 至 48 位英文字母、数字、短横或下划线。旧规格及留空的编号按 legacy-秒数 生成。调整价格和天数时请保留原编号。按时长升序返回，基础价格和时长取最短规格。免费永久商品填单价 0，规格留空。续费与自动佩戴按商品独立开启，未配置的旧头像框保持原购买限制。
 
 - GET /shop/products?type=avatar_frame 返回 terms（每项含 termId、durationSeconds 和 price）、renewable、autoEquip、owned、equipped、expired、inventoryItemId、expiresAt。以 meta.serverTime 校准倒计时。未领取和已过期均为 owned=false，永久已拥有为 owned=true 且 expiresAt=null。
+- GET /shop/orders/:requestId 只查询当前应用、当前登录用户的订单。requestId 与下单相同，长度 8 至 64，仅限英文字母、数字、下划线和短横线。已成交返回 found=true、requestId、productId、createdAt，未查到返回 found=false（可能仍在处理）。不写入交易，重试仍须复用原请求。
 - POST /shop/orders 使用 productId、requestId、expectedPrice（字符串）。多规格传 termId 和 expectedPrice，兼容用 durationSeconds 代替编号。两者同时提交时必须一致。同一时长存在多项时必须使用编号，旧客户端在用时应保持时长唯一。购买成功后按交易流水中的编号校验重试，不受后续改价影响。领取免费框传 "0"。购买、过期重购不传 renew，有效期内主动续费传 renew=true。每次确认生成新 requestId，网络重试复用原请求。首次成功 201，重放 200 并返回原订单及当前库存、余额，不重新佩戴或延长。价格变化或已拥有返回 409，规格无效或余额不足返回 400。
 - 续费从原到期时间顺延，已过期从本次下单时间起算，一天为 86400 秒。订单保留成交价、时长。免费领取也保留零额流水用于防重。
 - GET /shop/inventory?type=avatar_frame 查询背包，PUT /shop/equipment/avatar_frame 传 inventoryItemId 佩戴，DELETE 同路径卸下。购买后刷新商品和用户资料。到期时客户端依据 expiresAt 停止展示并刷新，服务端后续读取不再返回已过期的佩戴信息。
@@ -221,10 +226,13 @@ POST /rooms/:id/rtc-token 签发及续期，使用当前登录身份，不传角
 
 | 入口 | 方法与路径 | 使用方式 |
 | --- | --- | --- |
+| 查询投递配置 | GET /push/preferences?includeDelivery=true | 仅显式请求时附带 delivery。未启用或投递通道不匹配返回 null，否则含 provider、bundleId、sandbox、production、events。仅 apns 表示真实通道，仍需检查设备授权和个人偏好 |
+| 注册设备 | POST /push/devices/register | platform=ios、provider=apns、environment=sandbox 或 production、deviceId 为稳定安装标识、permissionStatus 为 authorized 或 provisional 时传十六进制 deviceToken。denied 或 notDetermined 停用本用户设备 |
+| 退出解绑 | POST /push/devices/unregister | 注销登录前提交 deviceId、environment，仅影响当前应用、用户和会话的设备绑定 |
 | Message alerts | GET、PUT /push/preferences | 读取后只增删 events 中的 friend.request.accepted，提交完整 enabled、preview、muted、events，保留其他偏好。总开关 enabled、系统权限和 APNs 投递配置仍须开启才能收到提醒 |
 | Terms & privacy | GET /legal-documents?locale=en 或 ja | 未发布时返回 404 |
 | Blocked accounts | GET /users/me/blocked、DELETE /users/:id/block | meta.total 为本人拉黑人数 |
-| 分类及原因 | GET /reports/options | topics、reasons、userOnly、detailLimit，按应用设置。后台「举报与反馈」可编辑 |
+| 分类及原因 | GET /reports/options | topics、reasons、userOnly、detailLimit，按应用设置。detailLimit 同时用于举报和客服详情，按 UTF-16 单元计数。后台「举报与反馈」可编辑 |
 | Contact support | POST /feedback | Yofie 提交 topic，选填 content、contact。topic 为 Account、Purchase 或 Something else |
 | Report | POST /reports | Yofie 固定 targetType=user，targetId 来自主页用户、私信对方或房主用户 ID。禁止提交房间、会话 ID 或本人 ID。reason 取 reasons 中的原文，detail 可选 |
 | Reports & support | GET /reports/history?page=1&pageSize=20 | 本人举报和反馈合并，按创建时间及编号倒序，meta 有 total、page、pageSize、totalPages。每页最多 100 条 |
@@ -246,6 +254,10 @@ Yofie 的 content 和 detail 限制为 500 个 UTF-16 单元。举报原因支�
 - 房间返回 roomKind，可为 standard、mine-party 或 pool-master。普通房创建、改名或修改 settings 都不能切换玩法。旧房间通过历史状态或原主题识别，修改主题时保存类型。
 - 资料使用 profile_options。voiceIntro、recordings 默认均开启，受媒体功能约束。关闭后保留历史数据，停止对应发布和对外展示。媒体同时用于两种用途时按仍开启的有效用途判断。注册必填语音介绍时须先解除必填。仅开启介绍时，语音发现列表以介绍筛选。
 - GET /users?favoritesOnly=true 与 /social 同名接口按当前用户的收藏关系分页，不依赖媒体。withVoice=true 继续使用原语音卡片协议。
+- 资料模块的 guestPreview 默认关闭。仅当 guestReadOnly 和 guestPreview 均开启且身份仍为游客时，GET /users/me 返回 guestPreview=true。新游客用户名为 guest_ 加随机字符。客户端按 pendingSteps 用 POST /onboarding/draft 仅提交 revision 和 ageConfirmed，按需确认协议。账号、协议、举报和反馈按原有模块规则校验。绑定邮箱后恢复正式注册要求。
+- GET /bootstrap 的 options.guestPermissions 为当前应用启用的游客能力编号。仅在上述游客模式下使用，不能按数组非空推断身份。空数组不开放可选业务。该模式不叠加旧版额外权限。权限在下一次请求时校验，拒绝未授权操作时返回 403 和 GUEST_BIND_REQUIRED。完整目录与新增能力步骤见 [游客权限接入](guest-permissions.md)。
 - 只读游客例外默认全部关闭。guestFavorites 放行 PUT 和 DELETE /users/:id/favorite 及 /social 下的同名操作，guestRecommendations 放行 POST /places/recommendations，guestTicket 放行 POST /realtime/ticket。均不绕过模块和注册引导校验。
 - 地点使用 place_options。ratings 从 Disliked、Okay、Liked、Favorite 中选取允许新增的等级，空数组禁止新增评价。旧评价保留，仍可清除。切换 places 分享范围时，历史公开清单、笔记、地点状态及相关媒体按当前范围读取。friends 要求双向关注，private 限本人，恢复后原记录仍在。原有拉黑、清单成员和资料权限继续生效。
 - 游戏奖励由管理员在 game_rewards 中分别为侦探和海洋游戏选择本应用在售头像框、分数和天数，也可以关闭。未配置或选择兼容模式时继续使用商城排序首位。指定商品下架后停止发放，不自动切换。已发放的订单和背包权益保留，不重复发奖。
+
+个人资料规则中的 voiceTag 默认关闭。开启后，includeVoices=true 或 withVoice=true 的用户和好友列表返回 voiceTag，取用户 interests 中仍在当前应用注册标签配置里的第一项，无匹配返回 null。关闭时省略字段，列表不返回原始 attributes。

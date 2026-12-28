@@ -423,7 +423,7 @@ export async function businessData(db: Tx, appId: string, key: string, grid: Gri
       return { ...extras, rows }
     }
     case 'rooms': {
-      const base = { appId }
+      const base = { appId, NOT: { status: 'practice' } }
       const term = contains(grid.q)
       const states = await db.room.groupBy({ by: ['status'], where: base, orderBy: { status: 'asc' } })
       const status = grid.states(states)
@@ -567,8 +567,6 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
   const name = textField(body.name, 100, true)
   const enabled = body.enabled === 'on'
   if (key === 'rooms' && action === 'roomRuntime') {
-    const practice = textField(body.practice, 12)
-    if (!['always', 'empty', 'off'].includes(practice)) throw new FormError(422, '练习房入口规则无效')
     const rtcEnabled = body.rtcEnabled === 'on'
     const old = await roomOptions(tx, appId)
     if (body.runtimeVersion !== old.version) throw new FormError(409, '配置已修改，请刷新后重试')
@@ -577,8 +575,8 @@ export async function businessChange(tx: Tx, appId: string, key: string, action:
       if (!old.rtcEnabled && body.confirmCoHost !== 'on') throw new FormError(422, '请确认声网已开启联合主持人鉴权')
       if (!(await readOptions(tx, appId)).limit) throw new FormError(422, '请先配置该应用的麦位上限')
     }
-    await saveSettingFields(tx, appId, 'room_runtime', { practice, rtcEnabled })
-    return { action, practice, rtcEnabled }
+    await saveSettingFields(tx, appId, 'room_runtime', { rtcEnabled })
+    return { action, rtcEnabled }
   }
   if (action === 'tags' && Object.hasOwn(catalogs, key)) {
     const kind = catalogs[key as keyof typeof catalogs]

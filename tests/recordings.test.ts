@@ -123,6 +123,15 @@ test('录音上传重试、选中、回退、共用媒体及跨应用播放权�
   })
   const list = (suffix = '', viewer = peer) =>
     call('users?withVoice=true' + suffix, 'GET', undefined, 200, viewer)
+  const directory = (suffix = '', viewer = peer) =>
+    call('users?includeVoices=true&excludeSelf=true&includeViewerState=true' + suffix, 'GET', undefined, 200, viewer)
+  const silent = (await directory('', me)).data[0]
+  assert.equal(silent.id, peer.id)
+  assert.equal(silent.selectedRecording, null)
+  assert.equal(silent.voiceIntro, null)
+  assert.equal((await directory('', other)).meta.total, 0)
+  await call('users?includeVoices=invalid', 'GET', undefined, 400)
+  await call('users?includeVoices=true&withVoice=true', 'GET', undefined, 400)
   const saved = '&favoritesOnly=true'
   const result = await list()
   assert.equal(result.meta.total, 1)
@@ -133,6 +142,87 @@ test('录音上传重试、选中、回退、共用媒体及跨应用播放权�
   assert.equal(card.selectedRecording.id, second.id)
   assert.equal(card.viewerState.favorited, false)
   assert.equal('title' in card || 'tag' in card || 'attributes' in card, false)
+  assert.equal('voiceTag' in card, false)
+  await db.user.update({ where: { id: me.id }, data: { attributes: { interests: ['旧标签', '雨声'] } } })
+  await db.signupConfig.create({ data: {
+    appId: a.appId, revision: 1, registration: true, email: true, steps: [], tags: ['雨声', '海浪'], minInterests: 0,
+  } })
+  const setting = await db.appSetting.create({ data: { appId: a.appId, key: 'profile_options', value: { voiceTag: true } } })
+  // 游客仅可试听公开语音，不能访问未选中的录音。
+  await db.signupConfig.update({ where: { appId: a.appId }, data: {
+    guestLogin: true, steps: ['username'], enforceOnboarding: true,
+  } })
+  await db.appSetting.update({ where: { id: setting.id }, data: { value: { voiceTag: true, guestPreview: true } } })
+  const login = await server.inject({ url: '/api/v2/auth/guest', method: 'POST', headers: a.headers, payload: {} })
+  const guest = { id: login.json().data.user.id, headers: { ...a.headers, authorization: 'Bearer ' + login.json().data.accessToken } }
+  assert.equal((await list('', guest)).data[0].voiceTag, '雨声')
+  await call('users/me', 'PATCH', { voiceTag: '海浪' }, 403, guest)
+  await play(guest, second.publicUrl, 206)
+  await play(guest, first.publicUrl, 404)
+  await db.user.update({ where: { id: me.id }, data: { voiceIntroId: first.id } })
+  await play(guest, first.publicUrl, 206)
+  const guestCard = (await directory('&q=Iris', guest)).data[0]
+  assert.equal(guestCard.voiceTag, '雨声')
+  assert.equal(guestCard.voiceIntro.id, first.id)
+  assert.equal(guestCard.selectedRecording.id, second.id)
+  await db.user.update({ where: { id: me.id }, data: { voiceIntroId: null } })
+  await call(home + '/favorite', 'PUT', {}, 403, guest)
+  await db.appFeature.create({ data: { appId: a.appId, key: 'rooms', enabled: true, config: { value: 'user' } } })
+  const source = await db.media.findUniqueOrThrow({ where: { id: first.id } })
+  const audio = await db.media.create({ data: {
+    appId: a.appId, hash: source.hash, size: source.size, mime: source.mime, shared: true, category: 'voice',
+  } })
+  const url = '/api/v2/media/' + audio.id + '/content'
+  await play(guest, url, 404)
+  await db.appSetting.create({ data: {
+    appId: a.appId, key: 'room_practice', value: { items: [{ enabled: true, audioId: audio.id }] },
+  } })
+  await play(guest, url, 404)
+  await db.appSetting.update({ where: { id: setting.id }, data: {
+    value: { guestPreview: true, guestPermissions: ['users.list', 'users.detail', 'rooms.list'] },
+  } })
+  assert.equal((await call(home, 'GET', undefined, 200, guest)).data.selectedRecording, null)
+  assert.ok((await list('', guest)).data.every((row: { selectedRecording?: unknown }) => !row.selectedRecording))
+  const restricted = (await directory('&q=Iris', guest)).data[0]
+  assert.equal(restricted.selectedRecording, null)
+  assert.equal(restricted.voiceIntro, null)
+  await play(guest, second.publicUrl, 404)
+  await play(guest, url, 404)
+  await call('rooms/' + me.id + '/messages', 'POST', { body: 'Hi' }, 403, guest)
+  await db.appSetting.delete({ where: { appId_key: { appId: a.appId, key: 'room_practice' } } })
+  await db.media.delete({ where: { id: audio.id } })
+  await db.appSetting.update({ where: { id: setting.id }, data: { value: { voiceTag: true } } })
+  await play(guest, second.publicUrl, 403)
+  await db.signupConfig.update({ where: { appId: a.appId }, data: { steps: [], enforceOnboarding: false } })
+  const tagged = (await list()).data[0]
+  assert.equal(tagged.voiceTag, '雨声')
+  assert.equal((await call('users/me')).data.voiceTag, '雨声')
+  await call('users/me', 'PATCH', { voiceTag: '不存在' }, 422)
+  await call('users/me', 'PATCH', { voiceTag: '海浪', username: 'not valid' }, 422)
+  assert.equal((await call('users/me')).data.voiceTag, '雨声')
+  const key = { appId: a.appId, userId: me.id }
+  const completed = { revision: 1, completedAt: new Date(), draft: { bio: 'Nature', interestIds: ['雨声'] } }
+  await db.signupProfile.upsert({
+    where: { appId_userId: key }, create: { ...key, ...completed }, update: completed,
+  })
+  await call('users/me', 'PATCH', { voiceTag: '海浪', unreadBadges: true })
+  const snapshot = await db.signupProfile.findUniqueOrThrow({ where: { appId_userId: key } })
+  assert.equal(snapshot.revision, 2)
+  assert.deepEqual(snapshot.draft, { bio: 'Nature', interestIds: ['海浪'] })
+  await call('users/me', 'PATCH', { bio: 'Nature' })
+  assert.equal((await call('users/me')).data.voiceTag, '海浪')
+  assert.equal((await list()).data[0].voiceTag, '海浪')
+  const changed = await db.user.findUniqueOrThrow({ where: { id: me.id } })
+  assert.deepEqual(changed.attributes, { interests: ['海浪', '旧标签'], unreadBadges: true })
+  assert.equal('attributes' in tagged, false)
+  assert.equal((await list('', other)).meta.total, 0)
+  await db.signupConfig.update({ where: { appId: a.appId }, data: { tags: [] } })
+  assert.equal((await list()).data[0].voiceTag, null)
+  await db.appSetting.update({ where: { id: setting.id }, data: { value: { voiceTag: false } } })
+  assert.equal('voiceTag' in (await list()).data[0], false)
+  assert.equal('voiceTag' in (await call('users/me')).data, false)
+  await call('users/me', 'PATCH', { voiceTag: '雨声' }, 403)
+  await db.appSetting.delete({ where: { id: setting.id } })
   assert.equal((await list('', me)).meta.total, 0)
   assert.equal((await list('', other)).meta.total, 0)
   assert.equal((await list('&q=Bell')).meta.total, 1)
@@ -172,6 +262,7 @@ test('录音上传重试、选中、回退、共用媒体及跨应用播放权�
       data: { config: { value } },
     })
   await scope('self')
+  assert.equal((await directory()).meta.total, 0)
   assert.equal((await list(saved)).meta.total, 0)
   await scope('friends')
   assert.equal((await list()).meta.total, 0)
@@ -241,8 +332,42 @@ test('录音上传重试、选中、回退、共用媒体及跨应用播放权�
   await call('recordings/' + second.id, 'DELETE')
   assert.equal((await call('users/me')).data.selectedRecording.id, third.id)
   await call('users/me/voice-intro', 'PUT', { voiceIntroId: third.id })
+  const sharedVoice = (await directory('&q=Iris')).data[0]
+  assert.equal(sharedVoice.voiceIntro.id, third.id)
+  assert.equal(sharedVoice.selectedRecording.id, third.id)
   await call('recordings/' + third.id, 'DELETE')
   assert.equal((await list()).meta.total, 0)
+  assert.equal((await list('&q=Iris')).data[0].voiceIntro.id, third.id)
+  for (const suffix of ['', '&q=Iris', '&q=%40iris_92', saved]) {
+    const page = await directory(suffix)
+    const match = page.data.find((row: { id: string }) => row.id === me.id)
+    assert.equal(match.selectedRecording, null)
+    assert.equal(match.voiceIntro.id, third.id)
+    assert.equal(match.viewerState.favorited, true)
+  }
+  assert.equal((await call('recordings')).meta.total, 0)
+  await play(peer, third.publicUrl, 206)
+  const separate = await upload('separate', 10)
+  await save(separate.id)
+  const both = (await directory('&q=Iris')).data[0]
+  assert.equal(both.selectedRecording.id, separate.id)
+  assert.equal(both.voiceIntro.id, third.id)
+  const friend = (await call('users/me/friends?includeVoices=true', 'GET', undefined, 200, peer)).data[0]
+  assert.equal(friend.selectedRecording.id, separate.id)
+  assert.equal(friend.voiceIntro.id, third.id)
+  const mediaKey = { appId_key: { appId: a.appId, key: 'media' } }
+  await db.appFeature.update({ where: mediaKey, data: { enabled: false } })
+  for (const path of ['users?includeVoices=true&q=Iris', 'users/me/friends?includeVoices=true']) {
+    const hiddenAudio = (await call(path, 'GET', undefined, 200, peer)).data[0]
+    assert.equal(hiddenAudio.id, me.id)
+    assert.equal(hiddenAudio.selectedRecording, null)
+    assert.equal(hiddenAudio.voiceIntro, null)
+  }
+  await call('users?withVoice=true', 'GET', undefined, 403, peer)
+  await db.appFeature.update({ where: mediaKey, data: { enabled: true } })
+  assert.equal((await list('&q=Iris')).data[0].voiceIntro, null)
+  await call('recordings/' + separate.id, 'DELETE')
+  assert.equal((await directory('&q=Iris')).data[0].voiceIntro.id, third.id)
   const introOnly = (await list(saved + '&q=Iris')).data[0]
   assert.equal(introOnly.selectedRecording, null)
   assert.equal(introOnly.voiceIntro.id, third.id)
@@ -255,6 +380,7 @@ test('录音上传重试、选中、回退、共用媒体及跨应用播放权�
   assert.equal((await list()).meta.total, 1)
   assert.equal((await friends()).data[0].viewerState.favorited, false)
   await call(home + '/block', 'PUT', {}, 200, peer)
+  assert.equal((await directory('&q=Iris')).meta.total, 0)
   assert.equal((await friends()).meta.total, 0)
   assert.equal((await list('&q=Iris')).meta.total, 0)
   await play(peer, third.publicUrl, 404)

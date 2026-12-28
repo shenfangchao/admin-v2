@@ -7,13 +7,13 @@ import { Prisma } from '@prisma/client'
 import { badRequest, notFound } from '../lib/errors.js'
 import { pageMeta, pagination } from '../lib/http.js'
 import { prisma } from '../lib/prisma.js'
-import { equippedAvatarFrame } from '../services/shop.js'
+import { equippedAvatarFrame, equippedAvatarFrames } from '../services/shop.js'
 import { publicUser } from '../lib/dto.js'
 import { findOrderedUsers } from '../services/user-order.js'
 import { blockedUserIds, crossRoomMembershipFilters, hasUserBlock } from '../services/user-blocks.js'
 import { createNotification } from '../services/notifications.js'
 import socialFeatures from './social-features.js'
-import { userDiscoveryFilters, userListWithState, usersWithVoice } from '../services/user-discovery.js'
+import { includeVoices, profileVoiceTag, userDiscoveryFilters, userListWithState, usersWithVoice, voicePreviews } from '../services/user-discovery.js'
 import {
   profileFilter,
   lockActiveUsers,
@@ -37,12 +37,15 @@ export default async function socialRoutes(app: FastifyInstance) {
     '/',
     { preHandler: app.optionalUser },
     async (request) => {
+      const both = includeVoices(request.query)
       if (request.query.withVoice === 'true') return usersWithVoice(request)
       if (request.query.withVoice !== undefined && request.query.withVoice !== 'false')
         badRequest('withVoice 只允许 true 或 false')
       if (request.query.favoritesOnly !== undefined && !['true', 'false'].includes(request.query.favoritesOnly))
         badRequest('favoritesOnly 只允许 true 或 false')
       const { page, pageSize, skip } = pagination(request.query)
+      if (both && request.query.q !== undefined && (typeof request.query.q !== 'string' || request.query.q.length > 128))
+        badRequest('搜索词不能超过 128 个字符')
       const q = request.query.q?.trim()
       const excluded = request.currentUser
         ? await blockedUserIds(request.appContext.id, request.currentUser.id)
@@ -55,13 +58,19 @@ export default async function socialRoutes(app: FastifyInstance) {
       filters.push(profileFilter(request.appContext.id, request.currentUser!.id, request.tenant.rules.profile))
       if (request.query.excludeSelf === 'true' && request.currentUser)
         filters.push({ id: { not: request.currentUser.id } })
+      if (both && q) {
+        const term = q.replace(/^@/, '').replace(/[\\%_]/g, '\\$&')
+        if (term) filters.push({ OR: [
+          { displayName: { contains: term } }, { username: { contains: term } }, { bio: { contains: term } },
+        ] })
+      }
       const where = {
         ...(filters.length ? { AND: filters } : {}),
         appId: request.appContext.id,
         deletedAt: null,
         status: 'active',
         ...(excluded.length ? { id: { notIn: excluded } } : {}),
-        ...(q ? { OR: [{ displayName: { contains: q } }, { bio: { contains: q } }] } : {}),
+        ...(!both && q ? { OR: [{ displayName: { contains: q } }, { bio: { contains: q } }] } : {}),
       }
       const [users, total] = await Promise.all([
         findOrderedUsers(where, skip, pageSize),
@@ -83,8 +92,26 @@ export default async function socialRoutes(app: FastifyInstance) {
               users.map((user) => user.id),
             )
           : null
+      const items = equipment ? data.map(user => ({ ...user, equipment: equipment.get(user.id) || [] })) : data
+      if (!both) return { data: items, meta: pageMeta(page, pageSize, total) }
+
+      // 先按通用用户条件分页，再批量补充本页可见的媒体，不按语音筛选用户。
+      const { id: appId, options, features } = request.tenant
+      const ids = users.map(user => user.id)
+      const [voices, frames, signup] = await Promise.all([
+        voicePreviews(appId, features.includes('media') && features.includes('profile') ? ids : [], options, 'both'),
+        equippedAvatarFrames(appId, ids),
+        options.voiceTag ? prisma.signupConfig.findUnique({ where: { appId }, select: { tags: true } }) : null,
+      ])
+      const tags = new Set(Array.isArray(signup?.tags) ? signup.tags : [])
       return {
-        data: equipment ? data.map((user) => ({ ...user, equipment: equipment.get(user.id) || [] })) : data,
+        data: items.map((item, index) => ({
+          ...item,
+          username: users[index]!.username,
+          ...(options.voiceTag ? { voiceTag: profileVoiceTag(item.attributes, tags) } : {}),
+          avatarFrame: frames.get(item.id) ?? null,
+          ...(voices.get(item.id) ?? { selectedRecording: null, voiceIntro: null }),
+        })),
         meta: pageMeta(page, pageSize, total),
       }
     },
@@ -134,6 +161,7 @@ export default async function socialRoutes(app: FastifyInstance) {
       return {
         data: {
           ...publicUser(user),
+          ...(request.guestPreview && !request.tenant.options.guestPermissions.includes('voices.play') ? { voiceIntroId: undefined } : {}),
           ...(request.query.includeEquipment === 'true'
             ? { equipment: (await equippedGoods(request.appContext.id, [user.id])).get(user.id) || [] }
             : {}),
@@ -327,7 +355,7 @@ export default async function socialRoutes(app: FastifyInstance) {
       if (crossMemberships.length) {
         await tx.roomMember.updateMany({
           where: { appId, leftAt: null, OR: crossMemberships },
-          data: { activeUserKey: null, seatNumber: null, requestedSeatNumber: null, handRaisedAt: null, leftAt: new Date() },
+          data: { activeUserKey: null, presenceUntil: null, seatNumber: null, requestedSeatNumber: null, handRaisedAt: null, leftAt: new Date() },
         })
       }
     })

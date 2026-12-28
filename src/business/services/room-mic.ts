@@ -22,7 +22,7 @@ export async function lockLiveRoom(tx: Tx, appId: string, roomId: string) {
   await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${roomId} AND app_id = ${appId} FOR UPDATE`
   const room = await tx.room.findFirst({ where: { appId, id: roomId, deletedAt: null } })
   if (!room) notFound('房间不存在')
-  if (room.status !== 'active') badRequest('房间已结束')
+  if (room.status !== 'active') badRequest('房间已结束', [{ reason: 'ROOM_ENDED' }])
   if (room.micLimit && room.activeHostKey) {
     const expired = await tx.roomMember.findFirst({
       where: { appId, roomId, userId: room.hostId, leftAt: null, presenceUntil: { lte: new Date() } },

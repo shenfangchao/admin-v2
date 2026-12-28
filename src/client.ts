@@ -1,3 +1,5 @@
+import { profileVoiceTag } from './business/services/user-discovery.js'
+import { guestRouteAllowed } from './guest-permissions.js'
 import { supportOptions, supportHistory } from './support.js'
 import { lockActiveUsers, socialTransaction } from './business/services/social-common.js'
 import { profileVoice, requireVoice, selectedRecording, voiceCategories } from './profile-voice.js'
@@ -40,6 +42,7 @@ import { mediaFields, readMedia, removeMedia, upload } from './media.js'
 type Application = NonNullable<Awaited<ReturnType<typeof bootstrap>>>
 declare module 'fastify' {
   interface FastifyRequest {
+    guestPreview?: boolean
     tenant: Application
     login?: UserSession & { user: User }
   }
@@ -61,6 +64,58 @@ function bodyOf(req: FastifyRequest): Body {
   return req.body as Body
 }
 const throttle = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }
+// 使用匹配后的路由模板，避免将好友、钱包等其他只读接口一起开放。
+const guestAccountRoutes = new Set([
+  'POST /auth/login', 'POST /auth/register', 'POST /auth/guest', 'POST /auth/bind-email',
+  'POST /auth/logout', 'POST /auth/reset-password', 'POST /auth/phone/send-code',
+  'POST /auth/apple', 'POST /auth/apple/nonce',
+  'GET /bootstrap', 'GET /users/me', 'DELETE /users/me', 'GET /onboarding/config',
+  'GET /onboarding/me', 'POST /onboarding/draft', 'GET /legal-documents',
+  'POST /legal-documents/accept', 'GET /reports/options', 'GET /reports/history',
+  'POST /reports', 'POST /feedback',
+])
+
+async function checkGuestPreview(req: FastifyRequest, db: PrismaClient) {
+  const appId = req.tenant.id
+  const userId = req.login!.userId
+  const guest = await db.identity.findUnique({
+    where: { appId_userId_provider: { appId, userId, provider: 'guest' } }, select: { userId: true },
+  })
+  if (!guest) return
+  const cfg = await signupConfig(db, appId)
+  if (!cfg.guestReadOnly) return
+  req.guestPreview = true
+  const route = req.routeOptions.url!.replace(/^\/api\/v2/, '').replace(/\/$/, '')
+  const key = req.method + ' ' + route
+  if (guestAccountRoutes.has(key)) return
+  const permissions = req.tenant.options.guestPermissions
+  if (!permissions.includes('voices.play')) {
+    req.tenant.options = { ...req.tenant.options, voiceIntro: false, recordings: false }
+  }
+  if (!guestRouteAllowed(permissions, key)) throw new FormError(403, '请先登录或注册', 'GUEST_BIND_REQUIRED')
+  if ((key === 'GET /users' || key === 'GET /social') && (req.query as { favoritesOnly?: string }).favoritesOnly === 'true'
+      && !permissions.includes('users.favorite')) throw new FormError(403, '请先登录或注册', 'GUEST_BIND_REQUIRED')
+  if (key === 'GET /rooms' && (req.query as { status?: string }).status !== 'active')
+    throw new FormError(403, '仅可浏览开放房间')
+  if (cfg.steps.includes('ageConfirmed')) {
+    const profile = await db.signupProfile.findUnique({
+      where: { appId_userId: { appId, userId } }, select: { ageConfirmedAt: true },
+    })
+    if (!profile?.ageConfirmedAt) throw new FormError(403, '请先确认年龄')
+  }
+  if (req.tenant.features.includes('policy')) {
+    const documents = await db.legalDocument.findMany({
+      where: { appId }, select: { locale: true, revision: true }, orderBy: { revision: 'desc' }, distinct: ['locale'],
+    })
+    if (documents.length) {
+      const accepted = await db.acceptance.findFirst({
+        where: { appId, userId, ...(req.tenant.rules.policy === 'on' ? { OR: documents } : {}) },
+      })
+      if (!accepted) throw new FormError(403, '请先确认协议')
+    }
+  }
+}
+
 export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes: boolean) {
   api.decorateRequest('tenant')
   api.decorateRequest('login')
@@ -92,6 +147,7 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
       })
       if (!login) invalid()
       req.login = login
+      if (tenant.options.guestPreview) await checkGuestPreview(req, db)
     }
     if (req.routeOptions.url === '/api/v2/media/upload') {
       enabled(req, 'media')
@@ -152,7 +208,10 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     if (!cfg.registration || !cfg.guestLogin) throw new FormError(403, '游客注册未开放')
     const body = req.body == null ? {} : bodyOf(req)
     const result = await db.$transaction(async (tx) => {
-      const user = await newUser(tx, appId, 'guest', token(), { displayName: 'Guest' }, false)
+      let user = await newUser(tx, appId, 'guest', token(), { displayName: 'Guest' }, false)
+      if (req.tenant.options.guestPreview && cfg.guestReadOnly) {
+        user = await tx.user.update({ where: { id: user.id }, data: { username: 'guest_' + user.id.slice(0, 12).replace('-', '') } })
+      }
       return issue(tx, user, 'guest', body.deviceId)
     })
     return reply.code(201).send(ok(req, result))
@@ -314,6 +373,9 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     return ok(req, {
       ...publicUser(user),
       username: user.username,
+      ...(req.tenant.options.voiceTag
+        ? { voiceTag: profileVoiceTag(user.attributes, new Set((await signupConfig(db, user.appId)).tags)) }
+        : {}),
       avatarFrame: await equippedAvatarFrame(user.appId, user.id),
       selectedRecording: req.tenant.options.recordings && req.tenant.features.includes('media')
         ? await selectedRecording(db, user.appId, user.id)
@@ -322,6 +384,7 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
         ? await profileVoice(db, user.appId, user.id, user.voiceIntroId)
         : null,
       isGuest: !!guest,
+      ...(req.guestPreview ? { guestPreview: true } : {}),
       ...(await onboardingStatus(db, user)),
       unreadBadges: typeof badges === 'boolean' ? badges : undefined,
     })
@@ -330,18 +393,38 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     const user = current(req),
       body = bodyOf(req)
     if (body.avatarId) enabled(req, 'media')
-    if (body.unreadBadges !== undefined) {
-      if (typeof body.unreadBadges !== 'boolean') throw new FormError(422, '角标选项无效')
-      const flag = body.unreadBadges ? 'true' : 'false'
-      return ok(
-        req,
-        await db.$transaction(async (tx) => {
-          await tx.$executeRaw`UPDATE User SET attributes = JSON_SET(attributes, '$.unreadBadges', CAST(${flag} AS JSON)) WHERE appId = ${user.appId} AND id = ${user.id}`
-          return updateUser(tx, user.appId, user.id, body)
-        }),
-      )
-    }
-    return ok(req, await updateUser(db, user.appId, user.id, body))
+    const tag = body.voiceTag
+    if (tag === undefined && body.unreadBadges === undefined)
+      return ok(req, await updateUser(db, user.appId, user.id, body))
+    if (body.unreadBadges !== undefined && typeof body.unreadBadges !== 'boolean')
+      throw new FormError(422, '角标选项无效')
+    if (tag !== undefined && !req.tenant.options.voiceTag) throw new FormError(403, '语音标签未开启')
+    const { appId, id: userId } = user
+    const result = await db.$transaction(async (tx) => {
+      await lockActiveUsers(tx, appId, [userId])
+      const where = { appId_id: { appId, id: userId } }
+      const current = await tx.user.findUniqueOrThrow({ where, select: { attributes: true } })
+      const attributes = { ...(current.attributes as Record<string, Prisma.InputJsonValue>) }
+      if (typeof body.unreadBadges === 'boolean') attributes.unreadBadges = body.unreadBadges
+      if (tag !== undefined) {
+        const cfg = await signupConfig(tx, appId)
+        if (cfg.minInterests > 1 || typeof tag !== 'string' || !cfg.tags.includes(tag))
+          throw new FormError(422, '语音标签无效')
+        // 只替换当前配置中的标签，保留其他来源的兴趣和资料属性。
+        const interests = Array.isArray(attributes.interests) ? attributes.interests : []
+        attributes.interests = [tag, ...interests.filter(value => !cfg.tags.includes(value))]
+        const key = { appId_userId: { appId, userId } }
+        const profile = await tx.signupProfile.findUnique({ where: key })
+        if (profile?.completedAt) {
+          const draft = { ...(profile.draft as Record<string, Prisma.InputJsonValue>), interestIds: [tag] }
+          await tx.signupProfile.update({ where: key, data: { draft, revision: { increment: 1 } } })
+        }
+      }
+      await tx.user.update({ where, data: { attributes } })
+      const updated = await updateUser(tx, appId, userId, body)
+      return tag === undefined ? updated : { ...updated, voiceTag: tag }
+    })
+    return ok(req, result)
   })
   api.route<{ Querystring: { voiceIntroId?: string } }>({
     method: ['PUT', 'DELETE'],
@@ -423,6 +506,8 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
   for (const step of ['draft', 'complete']) {
     api.post('/onboarding/' + step, async (req) => {
       const user = current(req)
+      if (req.guestPreview && Object.keys(bodyOf(req)).some(key => !['ageConfirmed', 'revision'].includes(key)))
+        throw new FormError(403, '请先登录或注册', 'GUEST_BIND_REQUIRED')
       return ok(
         req,
         await db.$transaction((tx) =>
@@ -469,7 +554,7 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
   api.get<{ Params: { id: string } }>('/media/:id/content', async (req, reply) => {
     enabled(req, 'media')
     const user = current(req)
-    return readMedia(db, user.appId, req.params.id, user.id, req.headers.range, reply)
+    return readMedia(db, user.appId, req.params.id, user.id, req.headers.range, reply, req.guestPreview ? req.tenant.options.guestPermissions : undefined)
   })
   api.delete<{ Params: { id: string } }>('/media/:id', async (req) => {
     enabled(req, 'media')
@@ -481,16 +566,21 @@ export function clientRoutes(api: FastifyInstance, db: PrismaClient, localCodes:
     enabled(req, 'policy')
     const { id: appId } = req.tenant
     const locale = textField(req.query.locale ?? req.tenant.locale, 24)
-    const document = await db.legalDocument.findFirst({
+    let document = await db.legalDocument.findFirst({
       where: { appId, locale },
       orderBy: { revision: 'desc' },
       omit: { appId: true },
     })
+    if (!document && req.guestPreview) {
+      document = await db.legalDocument.findFirst({
+        where: { appId }, orderBy: [{ revision: 'desc' }, { locale: 'asc' }], omit: { appId: true },
+      })
+    }
     if (!document) throw new FormError(404, '该语言尚未发布协议')
     const accepted =
       req.login &&
       (await db.acceptance.findFirst({
-        where: { appId, locale, userId: req.login.userId },
+        where: { appId, locale: document.locale, userId: req.login.userId },
         orderBy: { revision: 'desc' },
       }))
     const needsAcceptance =

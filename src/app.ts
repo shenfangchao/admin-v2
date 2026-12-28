@@ -136,7 +136,11 @@ export async function buildApp(cfg = settings(), db = new PrismaClient({ datasou
         meta: { requestId: req.id },
       })
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      if (error.code === 'P2002' || error.code === 'P2003') error = new FormError(409, '数据重复或仍被引用')
+      const target = error.meta?.target
+      const username = target === 'User_appId_username_key' ||
+        (Array.isArray(target) && target.join(',') === 'appId,username')
+      if (error.code === 'P2002' && username) error = new FormError(409, '数据重复或仍被引用', 'USERNAME_TAKEN')
+      else if (error.code === 'P2002' || error.code === 'P2003') error = new FormError(409, '数据重复或仍被引用')
       else if (error.code === 'P2025') error = new FormError(404, '资源不存在')
     }
     if (error instanceof FormError) {
@@ -153,7 +157,10 @@ export async function buildApp(cfg = settings(), db = new PrismaClient({ datasou
         }
         return reply
           .code(error.status)
-          .send({ error: { code: codes[error.status], message: error.message }, meta: { requestId: req.id } })
+          .send({
+            error: { code: codes[error.status], message: error.message, reason: error.reason },
+            meta: { requestId: req.id },
+          })
       }
       return reply.code(error.status).view('error.ejs', { message: error.message })
     }

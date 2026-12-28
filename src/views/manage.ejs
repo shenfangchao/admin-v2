@@ -25,6 +25,7 @@ const date=value=>value.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) %>
           <label><input name="guestLogin" type="checkbox" <%= settings.guestLogin?'checked':'' %>>允许游客注册</label>
           <label><input name="recoveryEnabled" type="checkbox" <%= settings.recoveryEnabled?'checked':'' %>>邮箱恢复码找回密码</label>
         </fieldset>
+        <% if(manager){ %><a href="/admin/modules/profile#guest-permissions">配置游客可浏览的内容和允许的操作</a><% } %>
         <label>游客业务权限<select name="guestReadOnly" <%= manager?'':'disabled' %>>
           <option value="on" <%= settings.guestReadOnly?'selected':'' %>>仅允许读取</option>
           <option value="off" <%= !settings.guestReadOnly?'selected':'' %>>与正式用户相同</option>

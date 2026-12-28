@@ -15,7 +15,9 @@ export async function setUserInteraction(
   return socialTransaction(async (tx) => {
     await lockActiveUsers(tx, appId, [ownerId, targetId])
     if (!enabled) {
-      await tx.userInteraction.deleteMany({ where: { appId, ownerId, targetId, kind } })
+      const removed = await tx.userInteraction.deleteMany({ where: { appId, ownerId, targetId, kind } })
+      if (removed.count && kind === 'favorite')
+        stage(tx, { appId, channel: 'friends', type: 'user.favorite.updated', users: [ownerId], data: { targetId, favorited: false } })
       return { [kind === 'like' ? 'liked' : 'favorited']: false }
     }
     await ensureNotBlocked(tx, appId, ownerId, targetId)
@@ -24,6 +26,9 @@ export async function setUserInteraction(
     })
     if (!exists) {
       await tx.userInteraction.create({ data: { appId, ownerId, targetId, kind } })
+      // 收藏只同步到操作者本人的其他会话。
+      if (kind === 'favorite')
+        stage(tx, { appId, channel: 'friends', type: 'user.favorite.updated', users: [ownerId], data: { targetId, favorited: true } })
       if (kind === 'like')
         await createNotification(tx, {
           appId,

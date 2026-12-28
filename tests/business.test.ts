@@ -175,6 +175,13 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
   await Promise.all([send(path, message), send(path, message)])
   ws.close()
   await once(ws, 'close')
+  const summary = 'conversations?source=direct&includeState=true&conversationId=' + conversation.id
+  const matching = await api(b.access, summary)
+  assert.equal(matching.length, 1)
+  assert.equal(matching[0].id, conversation.id)
+  assert.equal(matching[0].unreadCount, 1)
+  assert.deepEqual(await api(c.access, summary), [])
+  assert.deepEqual(await api(b.access, summary.replace(conversation.id, token().slice(0, 32))), [])
   assert.equal((await api(b.access, path)).length, 1)
   const group = await send('groups', { name: '出行', memberIds: [b.id, c.id], requestId: token() })
   const chat = 'groups/' + (group.id || group.groupId) + '/messages'
@@ -312,15 +319,15 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
   await send('notes/' + note.noteId + '/rating', { rating: 'Favorite' }, 400)
   await send('notes/' + note.noteId + '/rating', { rating: 'Liked' })
   await db.appSetting.delete({ where: { appId_key: { appId, key: 'place_options' } } })
-  const roomForm = { action: 'roomRuntime', runtimeVersion: 'new', practice: 'empty' }
+  const roomForm = { action: 'roomRuntime', runtimeVersion: 'new' }
   await post('rooms', roomForm)
   await post('rooms', roomForm, 409)
   const settingsPage = await app.inject({ url: '/admin/manage/rooms', headers: adminHeaders })
-  assert.match(settingsPage.body, /value="empty" selected/)
+  assert.match(settingsPage.body, /name="rtcEnabled"/)
   const runtimeVersion = settingsPage.body.match(/name="runtimeVersion" value="([^"]+)"/)?.[1]
   assert.ok(runtimeVersion)
-  await post('rooms', { ...roomForm, runtimeVersion, practice: 'off' })
-  assert.match((await app.inject({ url: '/admin/manage/rooms', headers: adminHeaders })).body, /value="off" selected/)
+  await post('rooms', { ...roomForm, runtimeVersion })
+  assert.match((await app.inject({ url: '/admin/manage/rooms', headers: adminHeaders })).body, /name="rtcEnabled"/)
   const changes: Change[] = []
   const unsubscribe = subscribe(event => {
     if (event.appId === appId && event.type === 'notification.created') changes.push(event)
@@ -440,6 +447,11 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     assert.ok(saved.secret && !saved.secret.includes('PRIVATE KEY'))
     await post('push', { ...setup, enabled: 'on', keyId: 'ZY12345678' }, 422)
     await post('push', { ...setup, enabled: 'on' })
+    const options = await api(b.access, 'push/preferences?includeDelivery=true')
+    assert.equal(options.delivery.provider, 'apns')
+    assert.equal(options.delivery.sandbox, true)
+    assert.equal(options.delivery.production, false)
+    assert.deepEqual(Object.keys(options.delivery).sort(), ['bundleId', 'events', 'production', 'provider', 'sandbox'])
     const page = await app.inject({ url: '/admin/manage/push', headers: adminHeaders })
     assert.equal(page.statusCode, 200)
     assert.match(page.body, /data-key-file/)
@@ -448,6 +460,8 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
   } finally {
     process.env.PUSH_TRANSPORT = 'mock'
   }
+  assert.equal((await api(b.access, 'push/preferences?includeDelivery=true')).delivery, null)
+  assert.equal((await api(b.access, 'push/preferences')).delivery, undefined)
   await post('push', { action: 'push', sandbox: 'on', enabled: 'on', bundleId: 'test.local' })
   await api(b.access, 'push/devices/register', {
     deviceToken: 'ab'.repeat(32),
@@ -961,7 +975,15 @@ test('多用户、实时、交易和各模块集成测试', async (t) => {
     await post('shop', { action: 'editRecord', id: paid.id, editVersion: paid.updatedAt, name: '付费框',
       sortOrder: '2', frameTerms: '1=5,7=20,30=55', renewable: 'on', autoEquip: 'on' })
     const claim = { productId: free.id, expectedPrice: '0', requestId: token() }
+    const lookup = 'shop/orders/' + claim.requestId
+    assert.deepEqual(await api(buyer.access, lookup), { found: false })
+    await api(buyer.access, 'shop/orders/short', undefined, 400)
     const claimed = await orderFrame(claim, 201)
+    const receipt = await api(buyer.access, lookup)
+    assert.equal(receipt.found, true)
+    assert.equal(receipt.productId, free.id)
+    assert.equal(receipt.requestId, claim.requestId)
+    assert.deepEqual(await api(b.access, lookup), { found: false })
     assert.equal(claimed.item.expiresAt, null)
     assert.equal((await orderFrame(claim, 200)).idempotent, true)
     await orderFrame({ ...claim, requestId: token() }, 409)

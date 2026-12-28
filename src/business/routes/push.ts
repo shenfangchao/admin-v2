@@ -8,7 +8,7 @@ import { jsonObject, stringArray } from '../lib/http.js'
 import { requirePlaceSession } from '../services/place-session.js'
 import { unreadCounts } from '../services/realtime-unread.js'
 import { createProvider, seal, transport } from '../services/apns.js'
-import { installation, loadPushRules, preferences, templates } from '../services/push-events.js'
+import { eventSettings, installation, loadPushRules, preferences, templates } from '../services/push-events.js'
 import { drainPush } from '../services/push-worker.js'
 
 function eventList(value: unknown) {
@@ -132,10 +132,21 @@ export function installPush(app: FastifyInstance) {
     data: await unreadCounts(request.appContext.id, request.currentUser!.id, request.tenant.features),
     meta: {},
   }))
-  app.get(path + '/preferences', user, async (request) => ({
-    data: await preferences(request.appContext.id, request.currentUser!.id),
-    meta: {},
-  }))
+  app.get<{ Querystring: { includeDelivery?: string } }>(path + '/preferences', user, async (request) => {
+    const appId = request.appContext.id
+    const data = await preferences(appId, request.currentUser!.id)
+    if (request.query.includeDelivery !== 'true') return { data, meta: {} }
+    const rule = await prisma.pushConfig.findUnique({
+      where: { appId },
+      select: { enabled: true, transport: true, sandbox: true, production: true, events: true, bundleId: true },
+    })
+    const available = rule?.enabled && rule.transport === transport() && transport() !== 'off'
+    const delivery = available ? {
+      provider: rule.transport, bundleId: rule.bundleId, sandbox: rule.sandbox, production: rule.production,
+      events: eventSettings(rule.events).events,
+    } : null
+    return { data: { ...data, delivery }, meta: {} }
+  })
   app.put(path + '/preferences', user, async (request) => {
     const keys = { appId: request.appContext.id, userId: request.currentUser!.id }
     const body = jsonObject(request.body)
